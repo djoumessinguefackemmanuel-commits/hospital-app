@@ -14,6 +14,10 @@ services:
     environment: { MINIO_ROOT_USER: change-me, MINIO_ROOT_PASSWORD: change-me-too }
     ports: ["9000:9000", "9001:9001"]
     volumes: [miniodata:/data]
+  # Boîte mail de développement : capture tous les e-mails, interface sur http://localhost:8025, aucun compte requis.
+  mailpit:
+    image: axllent/mailpit
+    ports: ["1025:1025", "8025:8025"]
 volumes:
   pgdata: {}
   miniodata: {}

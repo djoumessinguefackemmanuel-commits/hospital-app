@@ -3,6 +3,15 @@
 Par défaut (`NOTIFY_EMAIL_DRIVER=log`, `NOTIFY_SMS_DRIVER=log`) rien n'est envoyé : une ligne de journal avec destinataire masqué.
 Les secrets vivent uniquement dans les variables d'environnement (jamais dans le dépôt ni dans le module `parametrage`).
 
+## Essai local sans aucun compte (e-mail)
+`docker compose up -d mailpit` lance une boîte mail de développement qui capture tout (interface : http://localhost:8025).
+```
+NOTIFY_EMAIL_DRIVER=smtp
+SMTP_HOST=localhost
+SMTP_PORT=1025
+SMTP_FROM="Hôpital <no-reply@hopital.local>"
+```
+
 ## E-mail (SMTP)
 Fonctionne avec tout fournisseur SMTP : Mailtrap (bac à sable, rien n'est livré), Brevo, Amazon SES, Mailjet, serveur interne.
 
