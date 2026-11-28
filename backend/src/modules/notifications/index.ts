@@ -31,3 +31,4 @@ export function createNotificationsModule(deps: NotificationsModuleDeps) {
 export { PrismaNotificationRepository } from './repositories/notification.repository';
 export { NOTIF_PERMISSION_CATALOG } from './catalog';
 export type { NotificationSender } from './models/notification.model';
+export { createSenders, type SenderConfig } from './senders/factory';

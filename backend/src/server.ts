@@ -6,6 +6,7 @@ import { EventBus, OutboxRelay } from './core/events/event-bus';
 import { PrismaOutboxStore } from './core/events/prisma-outbox.store';
 import { createLogger } from './core/logger/logger';
 import { loadEnv } from './config/env';
+import { createSenders } from './modules/notifications';
 import Redis from 'ioredis';
 
 async function main() {
@@ -34,6 +35,28 @@ async function main() {
     encryptionKey: env.DATA_ENCRYPTION_KEY,
     corsOrigins: env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean),
     ...prismaRepositories(prisma),
+    senders: createSenders(
+      {
+        email:
+          env.NOTIFY_EMAIL_DRIVER === 'smtp'
+            ? {
+                driver: 'smtp',
+                host: env.SMTP_HOST as string,
+                port: env.SMTP_PORT,
+                secure: env.SMTP_SECURE === 'true',
+                user: env.SMTP_USER,
+                pass: env.SMTP_PASSWORD,
+                from: env.SMTP_FROM as string,
+                requireTls: env.SMTP_REQUIRE_TLS ? env.SMTP_REQUIRE_TLS === 'true' : env.NODE_ENV === 'production',
+              }
+            : { driver: 'log' },
+        sms:
+          env.NOTIFY_SMS_DRIVER === 'twilio'
+            ? { driver: 'twilio', accountSid: env.TWILIO_ACCOUNT_SID as string, authToken: env.TWILIO_AUTH_TOKEN as string, from: env.TWILIO_FROM as string, baseUrl: env.TWILIO_BASE_URL }
+            : { driver: 'log' },
+      },
+      logger,
+    ),
   });
 
   const relay = new OutboxRelay(store, bus, logger);
