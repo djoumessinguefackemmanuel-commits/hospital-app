@@ -91,6 +91,12 @@ export const PARAMETRE_CATALOG: NewParametreDefinition[] = [
   def('appointment.cancel_deadline_h', 'INT', 'Délai d\'annulation d\'un rendez-vous (heures)', 24, { validation: { min: 0, max: 168 }, permission: 'PARAM_RDV_UPDATE' }),
   def('appointment.reminder_offsets_h', 'LIST', 'Rappels avant rendez-vous (heures)', [48, 2], { validation: { itemType: 'int', maxItems: 5 }, permission: 'PARAM_RDV_UPDATE' }),
 
+  // Admission
+  def('admission.reasons', 'LIST', 'Motifs d\'admission', ['CONSULTATION', 'URGENCE', 'EXAMEN', 'HOSPITALISATION_PROGRAMMEE'], { validation: { itemType: 'string', pattern: '^[A-Z_]+$', minItems: 1 }, permission: 'PARAM_ADMISSION_UPDATE' }),
+  def('admission.destinations', 'LIST', 'Destinations d\'orientation', ['CONSULTATION', 'URGENCES', 'HOSPITALISATION', 'LABORATOIRE', 'IMAGERIE'], { validation: { itemType: 'string', pattern: '^[A-Z_]+$', minItems: 1 }, permission: 'PARAM_ADMISSION_UPDATE' }),
+  def('admission.required_documents', 'LIST', 'Pièces exigées à l\'admission', ['PIECE_IDENTITE'], { validation: { itemType: 'string', pattern: '^[A-Z_]+$' }, permission: 'PARAM_ADMISSION_UPDATE' }),
+  def('admission.checkin_early_min', 'INT', 'Arrivée anticipée acceptée avant un rendez-vous (minutes)', 120, { validation: { min: 0, max: 720 }, permission: 'PARAM_ADMISSION_UPDATE' }),
+
   // Facturation
   def('billing.payment.methods', 'LIST', 'Moyens de paiement', ['CASH', 'CARD', 'TRANSFER', 'MOBILE'], { validation: { itemType: 'string', pattern: '^[A-Z_]+$', minItems: 1 }, permission: 'PARAM_FACTURATION_UPDATE' }),
   def('billing.invoice.due_days', 'INT', 'Délai de paiement des factures (jours)', 30, { validation: { min: 0, max: 365 }, permission: 'PARAM_FACTURATION_UPDATE' }),
@@ -106,7 +112,7 @@ export const PARAMETRAGE_PERMISSIONS: { code: string; resource: string; action: 
   { code: 'PARAM_PARAMETRE_READ', resource: 'PARAMETRE', action: 'READ' },
   { code: 'PARAM_PARAMETRE_UPDATE', resource: 'PARAMETRE', action: 'UPDATE' },
   { code: 'PARAM_PARAMETRE_APPROVE', resource: 'PARAMETRE', action: 'APPROVE' },
-  ...['LOCALISATION', 'SECURITE', 'AUDIT', 'SAUVEGARDE', 'PATIENT', 'RDV', 'FACTURATION', 'NOTIF'].map((r) => ({
+  ...['LOCALISATION', 'SECURITE', 'AUDIT', 'SAUVEGARDE', 'PATIENT', 'RDV', 'ADMISSION', 'FACTURATION', 'NOTIF'].map((r) => ({
     code: `PARAM_${r}_UPDATE`,
     resource: r,
     action: 'UPDATE',

@@ -11,6 +11,8 @@ import { createErrorHandler, createMiddlewares, notFoundHandler, requestContext 
 import { JwtService } from './core/security/jwt';
 import { createAuthModule } from './modules/auth';
 import { PrismaAuthRepository, type AuthRepository } from './modules/auth/repositories/auth.repository';
+import { createAdmissionModule, PrismaAdmissionRepository } from './modules/admission';
+import type { AdmissionRepository } from './modules/admission/repositories/admission.repository';
 import { createConsultationModule, PrismaConsultationRepository } from './modules/consultation';
 import type { ConsultationRepository } from './modules/consultation/repositories/consultation.repository';
 import { createNotificationsModule, PrismaNotificationRepository, type NotificationSender } from './modules/notifications';
@@ -35,12 +37,13 @@ export interface AppDeps {
   patientRepo: PatientRepository;
   consultationRepo: ConsultationRepository;
   notificationRepo: NotificationRepository;
+  admissionRepo: AdmissionRepository;
   /** Canaux d'envoi réels ; par défaut un canal « journal » qui n'envoie rien. */
   senders?: NotificationSender[];
 }
 
 export function prismaRepositories(prisma: PrismaClient) {
-  return { authRepo: new PrismaAuthRepository(prisma), parametrageRepo: new PrismaParametrageRepository(prisma), patientRepo: new PrismaPatientRepository(prisma), consultationRepo: new PrismaConsultationRepository(prisma), notificationRepo: new PrismaNotificationRepository(prisma) };
+  return { authRepo: new PrismaAuthRepository(prisma), parametrageRepo: new PrismaParametrageRepository(prisma), patientRepo: new PrismaPatientRepository(prisma), consultationRepo: new PrismaConsultationRepository(prisma), notificationRepo: new PrismaNotificationRepository(prisma), admissionRepo: new PrismaAdmissionRepository(prisma) };
 }
 
 /**
@@ -122,6 +125,21 @@ export function buildContainer(deps: AppDeps) {
     senders: deps.senders,
   });
 
+  const admission = createAdmissionModule({
+    repo: deps.admissionRepo,
+    uow: deps.uow,
+    events: deps.bus,
+    bus: deps.bus,
+    settings: parametrage.service,
+    patients: patientDirectory,
+    appointments: {
+      findForCheckIn: async (appointmentId, etablissementId) => {
+        const a = await deps.consultationRepo.findAppointment(appointmentId);
+        return a && a.etablissementId === etablissementId ? { patientId: a.patientId, startsAt: a.startsAt, status: a.status } : null;
+      },
+    },
+  });
+
   const middlewares = createMiddlewares({
     jwt,
     access: auth.access,
@@ -140,6 +158,7 @@ export function buildContainer(deps: AppDeps) {
 
   app.use('/api/v1/auth', auth.createRouter(middlewares));
   app.use('/api/v1/patients', patient.createRouter(middlewares));
+  app.use('/api/v1/admissions', admission.createRouter(middlewares));
   app.use('/api/v1/consultation', consultation.createRouter(middlewares));
   app.use('/api/v1/notifications', notifications.createRouter(middlewares));
   app.use('/api/v1/parametrage', parametrage.createRouter(middlewares));

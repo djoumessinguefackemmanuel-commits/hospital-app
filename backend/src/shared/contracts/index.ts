@@ -49,6 +49,9 @@ export const EventTypes = {
   PATIENT_MERGED: 'patient.merged',
   RDV_CREATED: 'rdv.created',
   RDV_CANCELLED: 'rdv.cancelled',
+  PATIENT_ADMITTED: 'patient.admitted',
+  PATIENT_ORIENTED: 'patient.oriented',
+  ADMISSION_CANCELLED: 'admission.cancelled',
 } as const;
 
 // ── Paramétrage ───────────────────────────────────────────────────────────────
@@ -120,4 +123,17 @@ export interface PatientContact {
 /** Coordonnées de contact d'un patient (suit les dossiers fusionnés) : implémenté par le module patients. */
 export interface ContactDirectory {
   getContact(patientId: string, etablissementId: string): Promise<PatientContact | null>;
+}
+
+// ── Rendez-vous (pour l'accueil) ──────────────────────────────────────────────
+
+export interface AppointmentForCheckIn {
+  patientId: string;
+  startsAt: Date;
+  status: string;
+}
+
+/** Lecture d'un rendez-vous pour l'enregistrement à l'arrivée : implémenté par le module consultation. */
+export interface AppointmentLookup {
+  findForCheckIn(appointmentId: string, etablissementId: string): Promise<AppointmentForCheckIn | null>;
 }

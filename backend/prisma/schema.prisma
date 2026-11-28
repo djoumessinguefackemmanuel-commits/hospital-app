@@ -11,7 +11,7 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
-  schemas  = ["auth", "parametrage", "shared", "patients", "consultation", "notifications"]
+  schemas  = ["auth", "parametrage", "shared", "patients", "consultation", "notifications", "admission"]
 }
 
 // ───────────────────────────── parametrage ─────────────────────────────
@@ -514,4 +514,62 @@ model Notification {
   @@index([etablissementId, patientId])
   @@map("notifications")
   @@schema("notifications")
+}
+
+enum AdmissionStatus {
+  WAITING
+  ORIENTED
+  COMPLETED
+  CANCELLED
+
+  @@map("admission_status")
+  @@schema("admission")
+}
+
+enum AdmissionPriority {
+  NORMAL
+  URGENT
+  VITAL
+
+  @@map("admission_priority")
+  @@schema("admission")
+}
+
+model Admission {
+  id                String            @id @default(uuid()) @db.Uuid
+  etablissementId   String            @map("etablissement_id") @db.Uuid
+  /// Référence lisible, unique par établissement (ex. ADM-2026-000042)
+  reference         String
+  patientId         String            @map("patient_id") @db.Uuid
+  appointmentId     String?           @map("appointment_id") @db.Uuid
+  reason            String
+  priority          AdmissionPriority @default(NORMAL)
+  status            AdmissionStatus   @default(WAITING)
+  destination       String?
+  documentsProvided String[]          @map("documents_provided")
+  note              String?
+  arrivedAt         DateTime          @default(now()) @map("arrived_at") @db.Timestamptz
+  orientedAt        DateTime?         @map("oriented_at") @db.Timestamptz
+  orientedBy        String?           @map("oriented_by") @db.Uuid
+  closedAt          DateTime?         @map("closed_at") @db.Timestamptz
+  cancelReason      String?           @map("cancel_reason")
+  createdBy         String            @map("created_by") @db.Uuid
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([etablissementId, reference])
+  @@index([etablissementId, status, arrivedAt])
+  @@index([patientId])
+  @@map("admissions")
+  @@schema("admission")
+}
+
+model AdmissionCounter {
+  etablissementId String @map("etablissement_id") @db.Uuid
+  year            Int
+  last            Int    @default(0)
+
+  @@id([etablissementId, year])
+  @@map("admission_counters")
+  @@schema("admission")
 }
