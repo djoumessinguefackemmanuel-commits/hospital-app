@@ -58,7 +58,7 @@ function setup(due: NotificationRecord[] = [], contact: { email?: string; phone?
   const senders: NotificationSender[] = [{ channel: 'EMAIL', send }, { channel: 'SMS', send }];
   const settings = { get: jest.fn(async (c: string) => values[c]) };
   const contacts = { getContact: jest.fn(async () => contact) };
-  const staff = { emailsWithPermission: jest.fn(async () => ['chef@h.fr', 'dir@h.fr']) };
+  const staff = { contactsWithPermission: jest.fn(async () => [{ userId: 'u1', email: 'chef@h.fr', channels: ['EMAIL' as const] }, { userId: 'u2', email: 'dir@h.fr', phone: '+33611111111', channels: ['EMAIL' as const, 'SMS' as const] }, { userId: 'u3', channels: ['SMS' as const] }]) };
   const svc = new NotificationService(repo as unknown as NotificationRepository, settings as never, contacts, staff, senders, createLogger('silent'), () => now);
   return { svc, repo, send, contacts, staff };
 }
@@ -152,20 +152,21 @@ describe('NotificationService — arrivée, appel et alertes', () => {
     expect(items.map((i) => i.dedupeKey).sort()).toEqual(['adm:m1:called:2:EMAIL', 'adm:m1:called:2:SMS']);
     expect(items.every((i) => i.template === 'admission.called' && i.payload.immediate)).toBe(true);
   });
-  it('admission.wait_exceeded prévient chaque agent habilité par e-mail, sans patient', async () => {
+  it('admission.wait_exceeded alerte chaque agent par les canaux de son profil, sans patient', async () => {
     const { svc, repo, staff } = setup();
     await svc.onWaitExceeded(ev('admission.wait_exceeded', { admissionId: 'm1', reference: 'ADM-1', priority: 'URGENT', waitingMinutes: 20, targetMin: 15 }));
-    expect(staff.emailsWithPermission).toHaveBeenCalledWith('ADMISSION_ALERT_RECEIVE', 'e1');
+    expect(staff.contactsWithPermission).toHaveBeenCalledWith('ADMISSION_ALERT_RECEIVE', 'e1');
     const items = repo.createMany.mock.calls[0]![0] as { recipient: string; patientId?: string; channel: string }[];
-    expect(items.map((i) => i.recipient)).toEqual(['chef@h.fr', 'dir@h.fr']);
-    expect(items.every((i) => i.patientId === undefined && i.channel === 'EMAIL')).toBe(true);
+    // u1 : e-mail ; u2 : e-mail + SMS ; u3 : SMS demandé mais aucun téléphone → ignoré
+    expect(items.map((i) => `${i.channel}:${i.recipient}`)).toEqual(['EMAIL:chef@h.fr', 'EMAIL:dir@h.fr', 'SMS:+33611111111']);
+    expect(items.every((i) => i.patientId === undefined)).toBe(true);
   });
-  it('pas d\'alerte e-mail si le canal e-mail est désactivé', async () => {
+  it('un canal désactivé dans l\'établissement n\'est pas utilisé pour les alertes', async () => {
     values['notif.channels.enabled'] = ['sms'];
     const { svc, repo } = setup();
     await svc.onWaitExceeded(ev('admission.wait_exceeded', { admissionId: 'm1' }));
     values['notif.channels.enabled'] = ['email', 'sms'];
-    expect(repo.createMany).not.toHaveBeenCalled();
+    expect((repo.createMany.mock.calls[0]![0] as { channel: string }[]).map((i) => i.channel)).toEqual(['SMS']);
   });
   it('envoie un appel immédiat même en plage de silence, et une alerte au personnel via son adresse', async () => {
     const night = new Date('2026-06-01T23:00:00Z');

@@ -16,7 +16,9 @@
     "test": "jest",
     "test:cov": "jest --coverage",
     "prisma:generate": "prisma generate",
-    "prisma:migrate": "prisma migrate deploy",
+    "db:migrate": "tsx src/migrate.ts",
+    "smoke:providers": "tsx src/smoke-providers.ts",
+    "db:migrate:prod": "node dist/migrate.js",
     "db:seed": "tsx prisma/seed/index.ts"
   },
   "dependencies": {

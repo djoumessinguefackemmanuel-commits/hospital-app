@@ -1,0 +1,40 @@
+name: provider-smoke
+# Essai manuel contre les VRAIS fournisseurs d'e-mail et de SMS. Les identifiants viennent des « secrets » du dépôt
+# (Settings → Secrets and variables → Actions) ; ils ne sont jamais dans le code ni dans les journaux.
+on:
+  workflow_dispatch:
+    inputs:
+      email_to:
+        description: Adresse de test qui recevra l'e-mail (laisser vide pour ne pas tester l'e-mail)
+        required: false
+      sms_to:
+        description: Numéro de test E.164 (+33…) pour le SMS (laisser vide pour ne pas tester le SMS)
+        required: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Essai e-mail et SMS
+        run: npm run smoke:providers
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          SMOKE_EMAIL_TO: ${{ inputs.email_to }}
+          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
+          TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
+          TWILIO_FROM: ${{ secrets.TWILIO_FROM }}
+          SMOKE_SMS_TO: ${{ inputs.sms_to }}

@@ -11,7 +11,7 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
-  schemas  = ["auth", "parametrage", "shared", "patients", "consultation", "notifications", "admission"]
+  schemas  = ["auth", "parametrage", "shared", "patients", "consultation", "notifications", "admission", "personnel"]
 }
 
 // ───────────────────────────── parametrage ─────────────────────────────
@@ -582,4 +582,23 @@ model AdmissionCounter {
   @@id([etablissementId, year])
   @@map("admission_counters")
   @@schema("admission")
+}
+
+/// Profil de contact d'un agent (alertes internes) : adresse, téléphone et canaux choisis.
+model StaffProfile {
+  id              String   @id @default(uuid()) @db.Uuid
+  etablissementId String   @map("etablissement_id") @db.Uuid
+  userId          String   @unique @map("user_id") @db.Uuid
+  jobTitle        String?  @map("job_title")
+  alertEmail      String?  @map("alert_email")
+  phone           String?
+  channels        String[] @default(["EMAIL"])
+  alertsEnabled   Boolean  @default(true) @map("alerts_enabled")
+  updatedBy       String?  @map("updated_by") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([etablissementId])
+  @@map("staff_profiles")
+  @@schema("personnel")
 }

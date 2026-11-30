@@ -1,5 +1,3 @@
--- Nécessite l'extension btree_gist (contrib PostgreSQL) pour la contrainte d'exclusion ci-dessous.
-CREATE EXTENSION IF NOT EXISTS btree_gist;
 CREATE SCHEMA IF NOT EXISTS "consultation";
 CREATE TYPE "consultation"."appointment_status" AS ENUM ('BOOKED','CANCELLED','COMPLETED','NO_SHOW');
 
@@ -23,10 +21,21 @@ CREATE TABLE "consultation"."appointments" (
   "created_by" UUID NOT NULL,
   "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(), "updated_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
   CONSTRAINT "appointments_pkey" PRIMARY KEY ("id"),
-  CONSTRAINT "appointments_range_ck" CHECK ("starts_at" < "ends_at"),
-  -- Deux réservations simultanées du même créneau : une seule réussit (CONS-01).
-  CONSTRAINT "appointments_no_overlap" EXCLUDE USING gist ("practitioner_id" WITH =, tstzrange("starts_at", "ends_at") WITH &&) WHERE ("status" = 'BOOKED')
+  CONSTRAINT "appointments_range_ck" CHECK ("starts_at" < "ends_at")
 );
 CREATE INDEX "appointments_practitioner_id_starts_at_idx" ON "consultation"."appointments"("practitioner_id","starts_at");
 CREATE INDEX "appointments_patient_id_starts_at_idx" ON "consultation"."appointments"("patient_id","starts_at");
 CREATE INDEX "appointments_etablissement_id_starts_at_idx" ON "consultation"."appointments"("etablissement_id","starts_at");
+
+-- Filet de sécurité en base contre deux réservations simultanées du même créneau (CONS-01).
+-- Il repose sur l'extension btree_gist. Si l'hébergeur ne l'autorise pas (droits insuffisants ou
+-- extension absente), la migration continue : la cohérence reste assurée par le verrou applicatif
+-- par praticien (pg_advisory_xact_lock) et le migrateur signale l'absence de la contrainte.
+DO $$
+BEGIN
+  CREATE EXTENSION IF NOT EXISTS btree_gist;
+  ALTER TABLE "consultation"."appointments" ADD CONSTRAINT "appointments_no_overlap"
+    EXCLUDE USING gist ("practitioner_id" WITH =, tstzrange("starts_at", "ends_at") WITH &&) WHERE ("status" = 'BOOKED');
+EXCEPTION WHEN insufficient_privilege OR undefined_file OR feature_not_supported THEN
+  RAISE WARNING 'btree_gist indisponible : contrainte appointments_no_overlap non créée (verrou applicatif seul)';
+END $$;

@@ -33,6 +33,15 @@ TWILIO_ACCOUNT_SID=AC...   TWILIO_AUTH_TOKEN=...   TWILIO_FROM=+1...
 Les numéros patients sont normalisés au format international E.164 ; un numéro national (`06…`) est refusé.
 Un autre fournisseur se branche en implémentant `NotificationSender` (voir `src/modules/notifications/senders/`).
 
+## Tester contre les vrais fournisseurs
+Trois niveaux, du moins au plus engageant :
+
+1. **Chaque push (CI)** : `tests/integration/smtp-real.test.ts` dialogue en SMTP avec un vrai serveur indépendant (Mailpit, lancé comme service du workflow) et relit le message livré. Localement : `docker compose up -d mailpit` puis `SMTP_TEST_HOST=localhost npx jest tests/integration/smtp-real.test.ts`.
+2. **À la demande, sans coût** : le workflow GitHub « provider-smoke » (onglet Actions → Run workflow) envoie un message d'essai avec VOS identifiants. Ajoutez d'abord dans *Settings → Secrets and variables → Actions* : `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`. Avec Mailtrap (bac à sable) rien n'est livré à un vrai destinataire ; avec les **identifiants d'essai** Twilio (*Account → API keys & tokens → Test credentials*) et `TWILIO_FROM=+15005550006`, l'API répond 201 sans envoyer ni facturer de SMS.
+3. **Avant la production** : même workflow avec les identifiants réels et votre propre adresse/numéro (un SMS réel est facturé).
+
+Le même essai se lance à la main : `SMTP_HOST=… SMOKE_EMAIL_TO=… npm run smoke:providers` (aucun secret n'est affiché).
+
 ## Vérifier avant la mise en service
 1. Essai à blanc avec Mailtrap (e-mail) et un compte d'essai Twilio (numéro vérifié).
 2. Vérifier la plage de silence (`notif.quiet_hours`) et les canaux actifs (`notif.channels.enabled`).

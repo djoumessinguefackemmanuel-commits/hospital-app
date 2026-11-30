@@ -2,7 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
-import type { AuditWriter, ContactDirectory, PatientDirectory } from './shared/contracts';
+import type { AuditWriter, ContactDirectory, PatientDirectory, StaffContact, StaffDirectory } from './shared/contracts';
 import type { UnitOfWork } from './shared/contracts';
 import type { Cache } from './core/cache/cache';
 import { EventBus } from './core/events/event-bus';
@@ -19,6 +19,8 @@ import { createNotificationsModule, PrismaNotificationRepository, type Notificat
 import type { NotificationRepository } from './modules/notifications/repositories/notification.repository';
 import { createPatientModule, PrismaPatientRepository } from './modules/patients';
 import type { PatientRepository } from './modules/patients/repositories/patient.repository';
+import { createPersonnelModule, PrismaPersonnelRepository } from './modules/personnel';
+import type { PersonnelRepository } from './modules/personnel/repositories/personnel.repository';
 import { createParametrageModule } from './modules/parametrage';
 import { PrismaParametrageRepository, type ParametrageRepository } from './modules/parametrage/repositories/parametrage.repository';
 
@@ -38,12 +40,13 @@ export interface AppDeps {
   consultationRepo: ConsultationRepository;
   notificationRepo: NotificationRepository;
   admissionRepo: AdmissionRepository;
+  personnelRepo: PersonnelRepository;
   /** Canaux d'envoi réels ; par défaut un canal « journal » qui n'envoie rien. */
   senders?: NotificationSender[];
 }
 
 export function prismaRepositories(prisma: PrismaClient) {
-  return { authRepo: new PrismaAuthRepository(prisma), parametrageRepo: new PrismaParametrageRepository(prisma), patientRepo: new PrismaPatientRepository(prisma), consultationRepo: new PrismaConsultationRepository(prisma), notificationRepo: new PrismaNotificationRepository(prisma), admissionRepo: new PrismaAdmissionRepository(prisma) };
+  return { authRepo: new PrismaAuthRepository(prisma), parametrageRepo: new PrismaParametrageRepository(prisma), patientRepo: new PrismaPatientRepository(prisma), consultationRepo: new PrismaConsultationRepository(prisma), notificationRepo: new PrismaNotificationRepository(prisma), admissionRepo: new PrismaAdmissionRepository(prisma), personnelRepo: new PrismaPersonnelRepository(prisma) };
 }
 
 /**
@@ -116,12 +119,29 @@ export function buildContainer(deps: AppDeps) {
       return { email: p.email ?? undefined, phone: p.phone ?? undefined };
     },
   };
+  const personnel = createPersonnelModule({ repo: deps.personnelRepo });
+  /**
+   * Agents à prévenir pour une permission : comptes actifs (module auth) + profil de contact (module personnel).
+   * Sans profil : e-mail du compte. Profil avec alertes coupées : agent ignoré. Adresse d'alerte du profil prioritaire.
+   */
+  const staffDirectory: StaffDirectory = {
+    contactsWithPermission: async (permission, etablissementId) => {
+      const users = await auth.userDirectory.activeUsersWithPermission(permission, etablissementId);
+      const profiles = new Map((await personnel.service.profilesFor(users.map((u) => u.userId), etablissementId)).map((p) => [p.userId, p]));
+      return users.flatMap<StaffContact>((u) => {
+        const p = profiles.get(u.userId);
+        if (!p) return [{ userId: u.userId, email: u.email, channels: ['EMAIL'] }];
+        if (!p.alertsEnabled) return [];
+        return [{ userId: u.userId, email: p.alertEmail ?? u.email, phone: p.phone, channels: p.channels }];
+      });
+    },
+  };
   const notifications = createNotificationsModule({
     repo: deps.notificationRepo,
     bus: deps.bus,
     settings: parametrage.service,
     contacts: contactDirectory,
-    staff: auth.staff,
+    staff: staffDirectory,
     logger: deps.logger,
     senders: deps.senders,
   });
@@ -162,6 +182,7 @@ export function buildContainer(deps: AppDeps) {
   app.use('/api/v1/admissions', admission.createRouter(middlewares));
   app.use('/api/v1/consultation', consultation.createRouter(middlewares));
   app.use('/api/v1/notifications', notifications.createRouter(middlewares));
+  app.use('/api/v1/personnel', personnel.createRouter(middlewares));
   app.use('/api/v1/parametrage', parametrage.createRouter(middlewares));
 
   app.use(notFoundHandler);

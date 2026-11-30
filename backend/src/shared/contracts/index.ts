@@ -143,7 +143,35 @@ export interface AppointmentLookup {
 
 // ── Personnel (alertes internes) ──────────────────────────────────────────────
 
-/** Adresses e-mail des agents actifs d'un établissement détenant une permission : implémenté par le module auth. */
+export type StaffChannel = 'EMAIL' | 'SMS';
+
+/** Où et comment joindre un agent pour une alerte. */
+export interface StaffContact {
+  userId: string;
+  email?: string;
+  phone?: string;
+  channels: StaffChannel[];
+}
+
+/** Agents à prévenir pour une permission donnée : assemblé par app.ts à partir d'auth et de personnel. */
 export interface StaffDirectory {
-  emailsWithPermission(permission: string, etablissementId: string): Promise<string[]>;
+  contactsWithPermission(permission: string, etablissementId: string): Promise<StaffContact[]>;
+}
+
+/** Utilisateurs actifs détenant une permission (et leur e-mail de compte) : implémenté par le module auth. */
+export interface UserDirectory {
+  activeUsersWithPermission(permission: string, etablissementId: string): Promise<{ userId: string; email: string }[]>;
+}
+
+export interface StaffProfileView {
+  userId: string;
+  alertEmail?: string;
+  phone?: string;
+  channels: StaffChannel[];
+  alertsEnabled: boolean;
+}
+
+/** Profils de contact des agents : implémenté par le module personnel. */
+export interface StaffProfileBook {
+  profilesFor(userIds: string[], etablissementId: string): Promise<StaffProfileView[]>;
 }

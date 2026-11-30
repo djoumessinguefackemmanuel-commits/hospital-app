@@ -38,6 +38,8 @@ maybe('Admission : arrivée du rendez-vous, appel, durées cibles (PostgreSQL r�
   let patientId: string;
   let etabId: string;
   const alertEmail = `admalert-${run}@test.local`;
+  const mutedEmail = `admmuted-${run}@test.local`;
+  const alertPhone = '+33 6 55 44 33 22';
 
   async function account(label: string, permissions: string[]) {
     const etab = await prisma.etablissement.findFirstOrThrow({ where: { code: 'PRINCIPAL' } });
@@ -58,8 +60,11 @@ maybe('Admission : arrivée du rendez-vous, appel, durées cibles (PostgreSQL r�
     desk = await account('flowdesk', ['ADMISSION_ADMISSION_READ', 'ADMISSION_ADMISSION_CREATE', 'ADMISSION_ADMISSION_CALL', 'ADMISSION_DISPLAY_READ', 'PATIENT_DOSSIER_CREATE', 'PATIENT_DOSSIER_READ']);
     chief = await account('flowchief', ['ADMISSION_ADMISSION_READ', 'ADMISSION_ADMISSION_CANCEL', 'ADMISSION_ALERT_RECEIVE']);
     nobody = await account('flownobody', []);
-    await account('admalert', ['ADMISSION_ALERT_RECEIVE']);
-    // l'adresse d'alerte du compte ci-dessus est `admalert-<run>@test.local`
+    // agent d'alerte : e-mail de compte par défaut, puis profil avec SMS ; un second agent a coupé ses alertes
+    const alerter = await account('admalert', ['ADMISSION_ALERT_RECEIVE', 'RH_PROFIL_SELF']);
+    const muted = await account('admmuted', ['ADMISSION_ALERT_RECEIVE', 'RH_PROFIL_SELF']);
+    expect((await api.put('/api/v1/personnel/profiles/me').set(bearer(alerter)).send({ phone: alertPhone, channels: ['EMAIL', 'SMS'] })).status).toBe(200);
+    expect((await api.put('/api/v1/personnel/profiles/me').set(bearer(muted)).send({ alertsEnabled: false })).status).toBe(200);
     const p = await api.post('/api/v1/patients').set(bearer(desk)).send({
       lastName: `Flow${run}`, firstName: 'Secret', birthDate: '1975-05-05', phone: '+33 6 11 22 33 44', email: `flow-${run}@mail.test`, confirmNotDuplicate: true,
     });
@@ -148,6 +153,8 @@ maybe('Admission : arrivée du rendez-vous, appel, durées cibles (PostgreSQL r�
     await notifications.dispatchDue(new Date());
     const alert = sent.find((s) => s.to === alertEmail);
     expect(alert).toBeDefined();
+    expect(sent.find((s) => s.to === alertPhone && s.channel === 'SMS')).toBeDefined();
+    expect(sent.some((s) => s.to === mutedEmail)).toBe(false);
     expect(alert!.body).toContain('min d\'attente');
     expect(alert!.body).not.toContain(`Flow${run}`);
 

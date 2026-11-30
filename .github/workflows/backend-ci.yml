@@ -22,7 +22,13 @@ jobs:
         ports: ['5432:5432']
         options: >-
           --health-cmd "pg_isready -U hms" --health-interval 5s --health-timeout 5s --health-retries 10
+      mailpit:
+        image: axllent/mailpit:v1.21
+        ports: ['1025:1025', '8025:8025']
     env:
+      SMTP_TEST_HOST: localhost
+      SMTP_TEST_PORT: '1025'
+      MAILPIT_API: http://localhost:8025
       DATABASE_URL: postgresql://hms:hms@localhost:5432/hms
       TEST_DATABASE_URL: postgresql://hms:hms@localhost:5432/hms
     steps:
@@ -34,11 +40,10 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - run: npx prisma generate
-      - name: Migrations SQL (ordre chronologique)
-        run: |
-          for f in $(ls -d prisma/migrations/*/ | sort); do
-            PGPASSWORD=hms psql -h localhost -U hms -d hms -v ON_ERROR_STOP=1 -q -f ${f}migration.sql
-          done
+      - name: Migrations (npm run db:migrate)
+        run: npm run db:migrate
+        env:
+          DATABASE_URL: postgresql://hms:hms@localhost:5432/hms
       - name: Seed
         run: npx tsx prisma/seed/index.ts
         env:

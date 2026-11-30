@@ -23,8 +23,8 @@ export interface AuthRepository {
   enableMfa(userId: string): Promise<void>;
   getRoleCodes(userId: string): Promise<string[]>;
   getPermissionCodes(userId: string): Promise<string[]>;
-  /** E-mails des utilisateurs actifs d'un établissement dont un rôle actif porte la permission. */
-  listEmailsByPermission(etablissementId: string, permission: string): Promise<string[]>;
+  /** Utilisateurs actifs d'un établissement dont un rôle actif porte la permission. */
+  listUsersByPermission(etablissementId: string, permission: string): Promise<{ userId: string; email: string }[]>;
   listRoles(): Promise<RoleWithPermissions[]>;
   findRoleByCode(code: string): Promise<RoleWithPermissions | null>;
   assignRole(userId: string, roleId: string, grantedBy: string, tx?: Tx): Promise<boolean>;
@@ -115,15 +115,15 @@ export class PrismaAuthRepository implements AuthRepository {
     return rows.map((r) => r.role.code);
   }
 
-  async listEmailsByPermission(etablissementId: string, permission: string) {
+  async listUsersByPermission(etablissementId: string, permission: string) {
     const rows = await this.prisma.user.findMany({
       where: {
         etablissementId, deletedAt: null, status: 'ACTIVE',
         roles: { some: { role: { active: true, permissions: { some: { permission: { code: permission } } } } } },
       },
-      select: { email: true },
+      select: { id: true, email: true },
     });
-    return [...new Set(rows.map((r) => r.email))];
+    return rows.map((r) => ({ userId: r.id, email: r.email }));
   }
 
   async getPermissionCodes(userId: string) {

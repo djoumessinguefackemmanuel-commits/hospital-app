@@ -90,19 +90,28 @@ export class NotificationService {
     );
   }
 
-  /** `admission.wait_exceeded` : e-mail aux agents habilités (ADMISSION_ALERT_RECEIVE), une fois par agent et admission. */
+  /**
+   * `admission.wait_exceeded` : alerte les agents habilités (ADMISSION_ALERT_RECEIVE) par les canaux de leur
+   * profil (e-mail par défaut), si le canal est actif dans l'établissement. Une fois par agent, canal et admission.
+   */
   async onWaitExceeded(event: DomainEvent): Promise<void> {
     if (!event.etablissementId) return;
-    if (!(await this.channels(event.etablissementId)).includes('EMAIL')) return;
+    const enabled = await this.channels(event.etablissementId);
     const d = event.data as { admissionId: string; reference: string; priority: string; waitingMinutes: number; targetMin: number };
     const now = this.clock();
-    const emails = await this.staff.emailsWithPermission(ALERT_PERMISSION, event.etablissementId);
-    await this.repo.createMany(
-      emails.map((recipient) => ({
-        etablissementId: event.etablissementId as string, recipient, channel: 'EMAIL' as const, template: 'admission.wait_exceeded', subjectType: ADMISSION_SUBJECT, subjectId: d.admissionId,
-        payload: { reference: d.reference, priority: d.priority, waitingMinutes: d.waitingMinutes, targetMin: d.targetMin, immediate: true }, dedupeKey: `adm:${d.admissionId}:overdue:${recipient}`, scheduledFor: now,
-      })),
-    );
+    const items: NewNotification[] = [];
+    for (const c of await this.staff.contactsWithPermission(ALERT_PERMISSION, event.etablissementId)) {
+      for (const channel of c.channels.filter((ch) => enabled.includes(ch))) {
+        const recipient = channel === 'EMAIL' ? c.email : c.phone;
+        if (!recipient) continue;
+        items.push({
+          etablissementId: event.etablissementId, recipient, channel, template: 'admission.wait_exceeded', subjectType: ADMISSION_SUBJECT, subjectId: d.admissionId,
+          payload: { reference: d.reference, priority: d.priority, waitingMinutes: d.waitingMinutes, targetMin: d.targetMin, immediate: true },
+          dedupeKey: `adm:${d.admissionId}:overdue:${channel}:${recipient}`, scheduledFor: now,
+        });
+      }
+    }
+    await this.repo.createMany(items);
   }
 
   /** Envoie les notifications dues : silence nocturne, contact introuvable, réessais avec temporisation. */
@@ -133,7 +142,7 @@ export class NotificationService {
     if (n.patientId) {
       const contact = await this.contacts.getContact(n.patientId, n.etablissementId);
       to = n.channel === 'EMAIL' ? contact?.email : contact?.phone;
-    } else if (n.channel === 'EMAIL') {
+    } else {
       to = n.recipient;
     }
     if (!to) return this.repo.markSkipped(n.id, 'aucun contact pour ce canal');

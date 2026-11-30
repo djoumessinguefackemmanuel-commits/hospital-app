@@ -7,6 +7,7 @@ import { PATIENT_PERMISSION_CATALOG } from '../../src/modules/patients/catalog';
 import { CONSULT_PERMISSION_CATALOG } from '../../src/modules/consultation/catalog';
 import { NOTIF_PERMISSION_CATALOG } from '../../src/modules/notifications/catalog';
 import { ADMISSION_PERMISSION_CATALOG } from '../../src/modules/admission/catalog';
+import { PERSONNEL_PERMISSION_CATALOG } from '../../src/modules/personnel/catalog';
 import { hashPassword } from '../../src/core/security/password';
 
 const ROLES = [
@@ -29,6 +30,7 @@ const ROLE_PERMISSIONS: Record<string, (code: string) => boolean> = {
     PRACTITIONERS.map((r) => [r, (c: string) => ['PATIENT_DOSSIER_READ', 'CONSULT_RDV_READ', 'CONSULT_RDV_PRACTITIONER'].includes(c)]),
   ),
   CHEF_SERVICE: (c) => ['PATIENT_DOSSIER_READ', 'CONSULT_RDV_READ', 'CONSULT_RDV_CANCEL', 'CONSULT_RDV_CANCEL_LATE', 'CONSULT_AGENDA_UPDATE', 'ADMISSION_ADMISSION_READ', 'ADMISSION_ADMISSION_CANCEL', 'ADMISSION_ADMISSION_CALL', 'ADMISSION_ALERT_RECEIVE'].includes(c),
+  RESP_RH: (c) => ['RH_PROFIL_READ', 'RH_PROFIL_UPDATE'].includes(c),
   ADMIN_SYSTEME: (c) => c !== 'PARAM_PARAMETRE_APPROVE',
   DIRECTEUR: (c) => ['PARAM_PARAMETRE_READ', 'PARAM_PARAMETRE_APPROVE', 'AUTH_USER_READ', 'AUTH_ROLE_READ', 'PATIENT_FUSION_APPROVE', 'PATIENT_FUSION_REQUEST'].includes(c),
   AUDITEUR: (c) => ['PARAM_PARAMETRE_READ', 'AUTH_USER_READ', 'AUTH_ROLE_READ', 'AUTH_ROLE_EXPORT'].includes(c),
@@ -52,6 +54,7 @@ async function main() {
     ...CONSULT_PERMISSION_CATALOG.map((p) => ({ ...p, module: 'consultation' })),
     ...NOTIF_PERMISSION_CATALOG.map((p) => ({ ...p, module: 'notifications' })),
     ...ADMISSION_PERMISSION_CATALOG.map((p) => ({ ...p, module: 'admission' })),
+    ...PERSONNEL_PERMISSION_CATALOG.map((p) => ({ ...p, module: 'personnel' })),
   ];
   for (const p of permissions) {
     await prisma.permission.upsert({ where: { code: p.code }, update: {}, create: p });
@@ -59,7 +62,10 @@ async function main() {
   for (const code of ROLES) {
     await prisma.role.upsert({ where: { code }, update: {}, create: { code, label: label(code), system: true } });
   }
-  for (const [roleCode, allow] of Object.entries(ROLE_PERMISSIONS)) {
+  // Tout agent règle son propre contact d'alerte (RH_PROFIL_SELF) en plus des droits propres à son rôle.
+  const roleRules = ROLES.filter((r) => r !== 'PATIENT').map((r) => [r, ROLE_PERMISSIONS[r] ?? (() => false)] as const);
+  for (const [roleCode, rawAllow] of roleRules) {
+    const allow = (c: string) => rawAllow(c) || c === 'RH_PROFIL_SELF';
     const role = await prisma.role.findUniqueOrThrow({ where: { code: roleCode } });
     for (const p of permissions.filter((x) => allow(x.code))) {
       const perm = await prisma.permission.findUniqueOrThrow({ where: { code: p.code } });
