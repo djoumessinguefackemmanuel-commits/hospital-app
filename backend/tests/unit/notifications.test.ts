@@ -58,8 +58,9 @@ function setup(due: NotificationRecord[] = [], contact: { email?: string; phone?
   const senders: NotificationSender[] = [{ channel: 'EMAIL', send }, { channel: 'SMS', send }];
   const settings = { get: jest.fn(async (c: string) => values[c]) };
   const contacts = { getContact: jest.fn(async () => contact) };
-  const svc = new NotificationService(repo as unknown as NotificationRepository, settings as never, contacts, senders, createLogger('silent'), () => now);
-  return { svc, repo, send, contacts };
+  const staff = { emailsWithPermission: jest.fn(async () => ['chef@h.fr', 'dir@h.fr']) };
+  const svc = new NotificationService(repo as unknown as NotificationRepository, settings as never, contacts, staff, senders, createLogger('silent'), () => now);
+  return { svc, repo, send, contacts, staff };
 }
 
 const created = { eventId: 'x', type: 'rdv.created', occurredAt: '', etablissementId: 'e1', data: { appointmentId: 'a1', patientId: 'p1', startsAt: '2026-06-03T09:00:00Z', reminderOffsetsH: [48, 2, 100] } };
@@ -134,5 +135,47 @@ describe('NotificationService — envoi', () => {
   });
   it('le canal journal n\'émet rien', async () => {
     await expect(new LogSender('SMS', createLogger('silent')).send({ to: '+33600000000', body: 'x' })).resolves.toBeUndefined();
+  });
+});
+
+describe('NotificationService — arrivée, appel et alertes', () => {
+  const ev = (type: string, data: Record<string, unknown>) => ({ eventId: 'x', type, occurredAt: '', etablissementId: 'e1', data });
+  it('rdv.arrived annule les rappels encore en attente', async () => {
+    const { svc, repo } = setup();
+    await svc.onRdvArrived(ev('rdv.arrived', { appointmentId: 'a1' }));
+    expect(repo.cancelBySubject).toHaveBeenCalledWith('APPOINTMENT', 'a1', NOW);
+  });
+  it('patient.called crée un message immédiat par canal, une clé par tentative', async () => {
+    const { svc, repo } = setup();
+    await svc.onPatientCalled(ev('patient.called', { admissionId: 'm1', patientId: 'p1', location: 'Box 3', attempt: 2 }));
+    const items = repo.createMany.mock.calls[0]![0] as { dedupeKey: string; template: string; payload: { immediate: boolean } }[];
+    expect(items.map((i) => i.dedupeKey).sort()).toEqual(['adm:m1:called:2:EMAIL', 'adm:m1:called:2:SMS']);
+    expect(items.every((i) => i.template === 'admission.called' && i.payload.immediate)).toBe(true);
+  });
+  it('admission.wait_exceeded prévient chaque agent habilité par e-mail, sans patient', async () => {
+    const { svc, repo, staff } = setup();
+    await svc.onWaitExceeded(ev('admission.wait_exceeded', { admissionId: 'm1', reference: 'ADM-1', priority: 'URGENT', waitingMinutes: 20, targetMin: 15 }));
+    expect(staff.emailsWithPermission).toHaveBeenCalledWith('ADMISSION_ALERT_RECEIVE', 'e1');
+    const items = repo.createMany.mock.calls[0]![0] as { recipient: string; patientId?: string; channel: string }[];
+    expect(items.map((i) => i.recipient)).toEqual(['chef@h.fr', 'dir@h.fr']);
+    expect(items.every((i) => i.patientId === undefined && i.channel === 'EMAIL')).toBe(true);
+  });
+  it('pas d\'alerte e-mail si le canal e-mail est désactivé', async () => {
+    values['notif.channels.enabled'] = ['sms'];
+    const { svc, repo } = setup();
+    await svc.onWaitExceeded(ev('admission.wait_exceeded', { admissionId: 'm1' }));
+    values['notif.channels.enabled'] = ['email', 'sms'];
+    expect(repo.createMany).not.toHaveBeenCalled();
+  });
+  it('envoie un appel immédiat même en plage de silence, et une alerte au personnel via son adresse', async () => {
+    const night = new Date('2026-06-01T23:00:00Z');
+    const call = record({ id: 'c', template: 'admission.called', payload: { location: 'Box 3', immediate: true }, channel: 'SMS' });
+    const alert = record({ id: 'd', patientId: undefined, recipient: 'chef@h.fr', template: 'admission.wait_exceeded', payload: { reference: 'ADM-1', priority: 'URGENT', waitingMinutes: 20, targetMin: 15, immediate: true } });
+    const { svc, repo, send, contacts } = setup([call, alert], undefined, night);
+    await svc.dispatchDue(night);
+    expect(repo.markSent).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: '+33600000000', body: expect.stringContaining('Box 3') }));
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: 'chef@h.fr' }));
+    expect(contacts.getContact).toHaveBeenCalledTimes(1);
   });
 });

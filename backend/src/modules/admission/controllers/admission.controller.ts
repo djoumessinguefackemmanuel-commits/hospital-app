@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import type { CreateAdmissionDto, OrientDto } from '../dtos/admission.dto';
+import type { CallDto, CreateAdmissionDto, OrientDto } from '../dtos/admission.dto';
 import type { AdmissionActor, AdmissionStatus } from '../models/admission.model';
 import type { AdmissionService } from '../services/admission.service';
 
@@ -23,6 +23,15 @@ export class AdmissionController {
   };
   cancel = async (req: Request, res: Response) => {
     res.json({ data: await this.service.cancel(this.id(req), (req.validated.body as { reason: string }).reason, this.actor(req)) });
+  };
+  call = async (req: Request, res: Response) => {
+    res.json({ data: await this.service.call(this.id(req), (req.validated.body as CallDto).location, this.actor(req)) });
+  };
+  display = async (req: Request, res: Response) => {
+    res.json({ data: await this.service.display(this.actor(req)) });
+  };
+  alerts = async (req: Request, res: Response) => {
+    res.json({ data: await this.service.alerts(this.actor(req)) });
   };
   queue = async (req: Request, res: Response) => {
     const q = req.validated.query as { destination?: string; limit: number };

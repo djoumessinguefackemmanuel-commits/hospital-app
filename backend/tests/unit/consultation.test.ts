@@ -31,6 +31,7 @@ function setup(opts: { booked?: { startsAt: Date; endsAt: Date }[]; appt?: Parti
     createAppointment: jest.fn(async (i) => ({ id: 'a1', status: 'BOOKED', cancelReason: null, cancelledBy: null, cancelledAt: null, ...i }) as AppointmentRecord),
     findAppointment: jest.fn(async () => ({ id: 'a1', etablissementId: 'e1', practitionerId: 'd1', patientId: 'p1', startsAt: new Date('2026-06-02T09:00:00Z'), endsAt: new Date('2026-06-02T09:20:00Z'), status: 'BOOKED', reason: null, cancelReason: null, cancelledBy: null, cancelledAt: null, createdBy: 'u', ...opts.appt }) as AppointmentRecord),
     cancelAppointment: jest.fn(async () => true),
+    markArrived: jest.fn(async () => true), revertArrived: jest.fn(async () => true),
     reassignPatient: jest.fn(async () => 1),
   };
   const events = { publish: jest.fn(async () => ({}) as never) };
@@ -106,5 +107,24 @@ describe('ConsultationService', () => {
     const { svc } = setup();
     await expect(svc.setSchedule('d1', { rules: [{ weekday: 1, start: '08:00', end: '10:00' }, { weekday: 1, start: '09:00', end: '11:00' }] }, actor())).rejects.toMatchObject({ status: 400 });
     await expect(svc.setSchedule('d1', { rules: [{ weekday: 1, start: '08:00', end: '10:00' }, { weekday: 2, start: '09:00', end: '11:00' }] }, actor())).resolves.toHaveLength(2);
+  });
+
+  it('patient.admitted : le rendez-vous passe à « arrivé » et rdv.arrived est publié ; idempotent', async () => {
+    const { svc, repo, events } = setup();
+    const ev = { eventId: 'e', type: 'patient.admitted', occurredAt: '', etablissementId: 'e1', data: { appointmentId: 'a1', patientId: 'p1' } };
+    await svc.onPatientAdmitted(ev);
+    expect(repo.markArrived).toHaveBeenCalledWith('a1', undefined);
+    expect(events.publish).toHaveBeenCalledWith(expect.objectContaining({ type: 'rdv.arrived' }), undefined);
+    events.publish.mockClear();
+    repo.markArrived.mockResolvedValue(false);
+    await svc.onPatientAdmitted(ev);
+    await svc.onPatientAdmitted({ ...ev, data: { patientId: 'p1' } });
+    expect(events.publish).not.toHaveBeenCalled();
+  });
+  it('admission.cancelled : le rendez-vous redevient réservé', async () => {
+    const { svc, repo } = setup();
+    await svc.onAdmissionCancelled({ eventId: 'e', type: 'admission.cancelled', occurredAt: '', data: { appointmentId: 'a1' } });
+    await svc.onAdmissionCancelled({ eventId: 'e', type: 'admission.cancelled', occurredAt: '', data: {} });
+    expect(repo.revertArrived).toHaveBeenCalledTimes(1);
   });
 });

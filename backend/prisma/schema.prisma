@@ -423,6 +423,7 @@ model PatientMerge {
 
 enum AppointmentStatus {
   BOOKED
+  ARRIVED
   CANCELLED
   COMPLETED
   NO_SHOW
@@ -494,7 +495,10 @@ enum NotificationStatus {
 model Notification {
   id              String              @id @default(uuid()) @db.Uuid
   etablissementId String              @map("etablissement_id") @db.Uuid
-  patientId       String              @map("patient_id") @db.Uuid
+  /// Patient destinataire, ou null pour une alerte interne adressée à un membre du personnel
+  patientId       String?             @map("patient_id") @db.Uuid
+  /// Adresse du destinataire quand il n'est pas un patient (personnel)
+  recipient       String?
   channel         NotificationChannel
   template        String
   subjectType     String              @map("subject_type")
@@ -553,6 +557,12 @@ model Admission {
   orientedBy        String?           @map("oriented_by") @db.Uuid
   closedAt          DateTime?         @map("closed_at") @db.Timestamptz
   cancelReason      String?           @map("cancel_reason")
+  /// Appel en salle d'attente
+  calledAt          DateTime?         @map("called_at") @db.Timestamptz
+  callCount         Int               @default(0) @map("call_count")
+  callLocation      String?           @map("call_location")
+  /// Alerte de dépassement du temps d'attente cible déjà émise
+  alertedAt         DateTime?         @map("alerted_at") @db.Timestamptz
   createdBy         String            @map("created_by") @db.Uuid
   createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz

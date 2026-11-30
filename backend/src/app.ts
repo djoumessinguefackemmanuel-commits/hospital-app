@@ -121,6 +121,7 @@ export function buildContainer(deps: AppDeps) {
     bus: deps.bus,
     settings: parametrage.service,
     contacts: contactDirectory,
+    staff: auth.staff,
     logger: deps.logger,
     senders: deps.senders,
   });
@@ -165,5 +166,5 @@ export function buildContainer(deps: AppDeps) {
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(deps.logger));
-  return { app, notifications: notifications.service };
+  return { app, notifications: notifications.service, admission: admission.service };
 }

@@ -14,6 +14,10 @@ export interface ConsultationRepository {
   listAppointments(etablissementId: string, filter: AppointmentFilter, limit: number, offset: number): Promise<AppointmentRecord[]>;
   /** Annule seulement si le rendez-vous est encore réservé. Retourne false sinon. */
   cancelAppointment(id: string, by: string, reason: string, at: Date, tx?: Tx): Promise<boolean>;
+  /** BOOKED → ARRIVED, atomique. Retourne false si le rendez-vous n'est plus réservé. */
+  markArrived(id: string, tx?: Tx): Promise<boolean>;
+  /** ARRIVED → BOOKED (admission annulée). Retourne false sinon. */
+  revertArrived(id: string, tx?: Tx): Promise<boolean>;
   reassignPatient(fromPatientId: string, toPatientId: string): Promise<number>;
 }
 
@@ -38,7 +42,7 @@ export class PrismaConsultationRepository implements ConsultationRepository {
 
   async listBooked(practitionerId: string, from: Date, to: Date) {
     const rows = await this.prisma.appointment.findMany({
-      where: { practitionerId, status: 'BOOKED', startsAt: { lt: to }, endsAt: { gt: from } },
+      where: { practitionerId, status: { in: ['BOOKED', 'ARRIVED'] }, startsAt: { lt: to }, endsAt: { gt: from } },
       select: { startsAt: true, endsAt: true },
     });
     return rows;
@@ -52,7 +56,7 @@ export class PrismaConsultationRepository implements ConsultationRepository {
       // d'exclusion de la migration reste le filet de sécurité ultime.
       await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.practitionerId}, 727002))`;
       const clash = await db.appointment.findFirst({
-        where: { practitionerId: input.practitionerId, status: 'BOOKED', startsAt: { lt: input.endsAt }, endsAt: { gt: input.startsAt } },
+        where: { practitionerId: input.practitionerId, status: { in: ['BOOKED', 'ARRIVED'] }, startsAt: { lt: input.endsAt }, endsAt: { gt: input.startsAt } },
         select: { id: true },
       });
       if (clash) throw new ConflictError('Ce créneau vient d\'être réservé', 'slot_taken');
@@ -86,6 +90,14 @@ export class PrismaConsultationRepository implements ConsultationRepository {
       data: { status: 'CANCELLED', cancelledBy: by, cancelReason: reason, cancelledAt: at },
     });
     return res.count === 1;
+  }
+
+  async markArrived(id: string, tx?: Tx) {
+    return (await dbOf(this.prisma, tx).appointment.updateMany({ where: { id, status: 'BOOKED' }, data: { status: 'ARRIVED' } })).count === 1;
+  }
+
+  async revertArrived(id: string, tx?: Tx) {
+    return (await dbOf(this.prisma, tx).appointment.updateMany({ where: { id, status: 'ARRIVED' }, data: { status: 'BOOKED' } })).count === 1;
   }
 
   async reassignPatient(fromPatientId: string, toPatientId: string) {

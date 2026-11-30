@@ -1,7 +1,7 @@
 import { AppError, BusinessRuleError, ConflictError, NotFoundError } from '../../../core/errors/app-error';
 import { EventTypes, type AppointmentLookup, type DomainEvent, type EventPublisher, type PatientDirectory, type SettingsReader, type UnitOfWork } from '../../../shared/contracts';
 import type { CreateAdmissionDto, OrientDto } from '../dtos/admission.dto';
-import type { AdmissionActor, AdmissionRecord, AdmissionStatus, QueueEntry } from '../models/admission.model';
+import type { AdmissionActor, AdmissionRecord, AdmissionStatus, DisplayEntry, Priority, QueueEntry } from '../models/admission.model';
 import type { AdmissionRepository } from '../repositories/admission.repository';
 
 const RANK = { VITAL: 0, URGENT: 1, NORMAL: 2 } as const;
@@ -113,7 +113,7 @@ export class AdmissionService {
         throw new ConflictError('Cette admission est déjà clôturée', 'admission_closed');
       }
       await this.events.publish(
-        { type: EventTypes.ADMISSION_CANCELLED, data: { admissionId: id, patientId: a.patientId, reason }, actorId: actor.userId, etablissementId: actor.etablissementId, correlationId: actor.correlationId },
+        { type: EventTypes.ADMISSION_CANCELLED, data: { admissionId: id, patientId: a.patientId, appointmentId: a.appointmentId, reason }, actorId: actor.userId, etablissementId: actor.etablissementId, correlationId: actor.correlationId },
         tx,
       );
     });
@@ -124,10 +124,79 @@ export class AdmissionService {
   async queue(destination: string | undefined, limit: number, actor: AdmissionActor): Promise<QueueEntry[]> {
     const rows = await this.repo.queue(actor.etablissementId, destination, limit);
     const required = await this.settings.get<string[]>('admission.required_documents', { etablissementId: actor.etablissementId });
+    const targets = await this.targets(actor.etablissementId);
     const now = this.clock().getTime();
     return rows
       .sort((a, b) => RANK[a.priority] - RANK[b.priority] || a.arrivedAt.getTime() - b.arrivedAt.getTime())
-      .map((a) => ({ ...a, waitingMinutes: Math.max(0, Math.floor((now - a.arrivedAt.getTime()) / MIN)), missingDocuments: required.filter((d) => !a.documentsProvided.includes(d)) }));
+      .map((a) => {
+        const waitingMinutes = Math.max(0, Math.floor((now - a.arrivedAt.getTime()) / MIN));
+        const waitTargetMin = targets[a.priority];
+        // Le délai cible ne court que tant que le patient n'est pas pris en charge.
+        const overdueByMin = a.status === 'WAITING' ? Math.max(0, waitingMinutes - waitTargetMin) : 0;
+        return { ...a, waitingMinutes, missingDocuments: required.filter((d) => !a.documentsProvided.includes(d)), waitTargetMin, overdue: overdueByMin > 0, overdueByMin };
+      });
+  }
+
+  /** Durées d'attente cibles par priorité ; une priorité absente du paramètre retombe sur 60 min. */
+  private async targets(etablissementId: string): Promise<Record<Priority, number>> {
+    const raw = await this.settings.get<Partial<Record<Priority, number>>>('admission.wait_target_min', { etablissementId });
+    return { NORMAL: raw.NORMAL ?? 60, URGENT: raw.URGENT ?? 15, VITAL: raw.VITAL ?? 0 };
+  }
+
+  /** Appelle un patient en salle d'attente : trace l'appel et publie `patient.called` (notification du patient). */
+  async call(id: string, location: string, actor: AdmissionActor): Promise<AdmissionRecord> {
+    const a = await this.load(id, actor);
+    const now = this.clock();
+    await this.uow.run(async (tx) => {
+      if (!(await this.repo.recordCall(id, location, now, tx))) throw new ConflictError('Seul un patient en attente peut être appelé', 'admission_not_waiting');
+      await this.events.publish(
+        { type: EventTypes.PATIENT_CALLED, data: { admissionId: id, patientId: a.patientId, reference: a.reference, location, urgent: a.priority !== 'NORMAL', attempt: a.callCount + 1 }, actorId: actor.userId, etablissementId: actor.etablissementId, correlationId: actor.correlationId },
+        tx,
+      );
+    });
+    return { ...a, calledAt: now, callLocation: location, callCount: a.callCount + 1 };
+  }
+
+  /** Flux de l'écran de la salle d'attente : références seulement (jamais de nom), appelés en tête. */
+  async display(actor: AdmissionActor): Promise<DisplayEntry[]> {
+    const now = this.clock().getTime();
+    return (await this.repo.queue(actor.etablissementId, undefined, 200))
+      .filter((a) => a.status === 'WAITING')
+      .sort((a, b) => Number(!!b.calledAt) - Number(!!a.calledAt) || RANK[a.priority] - RANK[b.priority] || a.arrivedAt.getTime() - b.arrivedAt.getTime())
+      .map((a) => ({ reference: a.reference, priority: a.priority, status: a.status, waitingMinutes: Math.max(0, Math.floor((now - a.arrivedAt.getTime()) / MIN)), called: !!a.calledAt, location: a.calledAt ? a.callLocation : null }));
+  }
+
+  /** Admissions en attente ayant dépassé leur durée cible (alerte déjà émise). */
+  async alerts(actor: AdmissionActor): Promise<AdmissionRecord[]> {
+    return this.repo.listAlerted(actor.etablissementId, 200);
+  }
+
+  /**
+   * Balayage périodique : publie `admission.wait_exceeded` une seule fois par admission dont l'attente
+   * dépasse la cible de sa priorité. Retourne le nombre d'alertes émises. Sûr en multi-instances :
+   * `markAlerted` est conditionnel, un seul processus gagne.
+   */
+  async checkWaitTargets(): Promise<number> {
+    const now = this.clock();
+    // Pré-filtre grossier : seules les admissions plus anciennes que la plus petite cible peuvent dépasser.
+    const candidates = await this.repo.listUnalerted(now, 500);
+    const cache = new Map<string, Record<Priority, number>>();
+    let emitted = 0;
+    for (const a of candidates) {
+      let t = cache.get(a.etablissementId);
+      if (!t) cache.set(a.etablissementId, (t = await this.targets(a.etablissementId)));
+      const waiting = Math.floor((now.getTime() - a.arrivedAt.getTime()) / MIN);
+      if (waiting <= t[a.priority]) continue;
+      await this.uow.run(async (tx) => {
+        if (!(await this.repo.markAlerted(a.id, now, tx))) return;
+        emitted++;
+        await this.events.publish(
+          { type: EventTypes.ADMISSION_WAIT_EXCEEDED, data: { admissionId: a.id, reference: a.reference, priority: a.priority, waitingMinutes: waiting, targetMin: t![a.priority] }, etablissementId: a.etablissementId },
+          tx,
+        );
+      });
+    }
+    return emitted;
   }
 
   list(filter: { patientId?: string; status?: AdmissionStatus }, limit: number, offset: number, actor: AdmissionActor) {

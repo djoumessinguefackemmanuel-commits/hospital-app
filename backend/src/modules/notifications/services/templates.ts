@@ -16,6 +16,11 @@ export function renderTemplate(template: string, channel: Channel, payload: Reco
   const text: Record<string, { subject: string; body: string }> = {
     'rdv.confirmation': { subject: 'Confirmation de votre rendez-vous', body: `Votre rendez-vous est confirmé ${date}.` },
     'rdv.reminder': { subject: 'Rappel de votre rendez-vous', body: `Rappel : vous avez rendez-vous ${date}.` },
+    'admission.called': { subject: 'Vous êtes appelé(e)', body: `Votre tour est venu : merci de vous présenter à ${String(payload['location'] ?? 'l\'accueil')}.` },
+    'admission.wait_exceeded': {
+      subject: 'Attente dépassée en salle d\'attente',
+      body: `Admission ${String(payload['reference'] ?? '')} (priorité ${String(payload['priority'] ?? '')}) : ${String(payload['waitingMinutes'] ?? '?')} min d'attente pour une cible de ${String(payload['targetMin'] ?? '?')} min.`,
+    },
     'rdv.cancelled': { subject: 'Annulation de votre rendez-vous', body: `Votre rendez-vous prévu ${date} a été annulé. Contactez-nous pour en fixer un nouveau.` },
   };
   const t = text[template];

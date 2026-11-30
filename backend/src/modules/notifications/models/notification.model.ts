@@ -3,7 +3,10 @@ export type NotificationStatus = 'PENDING' | 'SENT' | 'FAILED' | 'CANCELLED' | '
 
 export interface NewNotification {
   etablissementId: string;
-  patientId: string;
+  /** Patient destinataire ; absent pour une alerte interne adressée à un agent. */
+  patientId?: string;
+  /** Adresse de l'agent destinataire (alertes internes, canal EMAIL uniquement). */
+  recipient?: string;
   channel: Channel;
   template: string;
   subjectType: string;

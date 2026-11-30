@@ -16,6 +16,7 @@ export const orientDto = z.object({
   documentsProvided: z.array(code).max(20).default([]),
   note: z.string().trim().max(500).optional(),
 });
+export const callDto = z.object({ location: z.string().trim().min(1).max(60) });
 export const cancelDto = z.object({ reason: z.string().trim().min(3).max(300) });
 export const admissionIdParamsDto = z.object({ id: z.string().uuid() });
 export const queueQueryDto = z.object({ destination: code.optional(), limit: z.coerce.number().int().min(1).max(200).default(100) });
@@ -27,4 +28,5 @@ export const listAdmissionsQueryDto = z.object({
 });
 
 export type CreateAdmissionDto = z.infer<typeof createAdmissionDto>;
+export type CallDto = z.infer<typeof callDto>;
 export type OrientDto = z.infer<typeof orientDto>;

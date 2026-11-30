@@ -1,6 +1,6 @@
 import type { Logger } from '../../../core/logger/logger';
 import { ConflictError, NotFoundError } from '../../../core/errors/app-error';
-import type { ContactDirectory, DomainEvent, SettingsReader } from '../../../shared/contracts';
+import type { ContactDirectory, DomainEvent, SettingsReader, StaffDirectory } from '../../../shared/contracts';
 import type { Channel, NewNotification, NotifActor, NotificationFilter, NotificationRecord, NotificationSender } from '../models/notification.model';
 import type { NotificationRepository } from '../repositories/notification.repository';
 import { renderTemplate } from './templates';
@@ -8,6 +8,8 @@ import { quietHoursEnd } from './time';
 
 const HOUR = 3_600_000;
 const SUBJECT = 'APPOINTMENT';
+const ADMISSION_SUBJECT = 'ADMISSION';
+export const ALERT_PERMISSION = 'ADMISSION_ALERT_RECEIVE';
 
 interface RdvCreated { appointmentId: string; patientId: string; startsAt: string; reminderOffsetsH?: number[] }
 interface RdvCancelled { appointmentId: string; patientId: string; startsAt?: string }
@@ -21,6 +23,7 @@ export class NotificationService {
     private readonly repo: NotificationRepository,
     private readonly settings: SettingsReader,
     private readonly contacts: ContactDirectory,
+    private readonly staff: StaffDirectory,
     senders: NotificationSender[],
     private readonly logger: Logger,
     private readonly clock: () => Date = () => new Date(),
@@ -67,6 +70,41 @@ export class NotificationService {
     await this.repo.createMany(channels.map((c) => this.build(event, d.appointmentId, d.patientId, c, 'cancelled', 'rdv.cancelled', now, { startsAt: d.startsAt })));
   }
 
+  /** `rdv.arrived` : le patient est là, les rappels encore en attente n'ont plus d'objet. */
+  async onRdvArrived(event: DomainEvent): Promise<void> {
+    const d = event.data as { appointmentId: string };
+    await this.repo.cancelBySubject(SUBJECT, d.appointmentId, this.clock());
+  }
+
+  /** `patient.called` : prévient le patient (SMS/e-mail) ; jamais bloqué par le silence nocturne. */
+  async onPatientCalled(event: DomainEvent): Promise<void> {
+    if (!event.etablissementId) return;
+    const d = event.data as { admissionId: string; patientId: string; location: string; attempt: number };
+    const now = this.clock();
+    const channels = await this.channels(event.etablissementId);
+    await this.repo.createMany(
+      channels.map((channel) => ({
+        etablissementId: event.etablissementId as string, patientId: d.patientId, channel, template: 'admission.called', subjectType: ADMISSION_SUBJECT, subjectId: d.admissionId,
+        payload: { location: d.location, immediate: true }, dedupeKey: `adm:${d.admissionId}:called:${d.attempt}:${channel}`, scheduledFor: now,
+      })),
+    );
+  }
+
+  /** `admission.wait_exceeded` : e-mail aux agents habilités (ADMISSION_ALERT_RECEIVE), une fois par agent et admission. */
+  async onWaitExceeded(event: DomainEvent): Promise<void> {
+    if (!event.etablissementId) return;
+    if (!(await this.channels(event.etablissementId)).includes('EMAIL')) return;
+    const d = event.data as { admissionId: string; reference: string; priority: string; waitingMinutes: number; targetMin: number };
+    const now = this.clock();
+    const emails = await this.staff.emailsWithPermission(ALERT_PERMISSION, event.etablissementId);
+    await this.repo.createMany(
+      emails.map((recipient) => ({
+        etablissementId: event.etablissementId as string, recipient, channel: 'EMAIL' as const, template: 'admission.wait_exceeded', subjectType: ADMISSION_SUBJECT, subjectId: d.admissionId,
+        payload: { reference: d.reference, priority: d.priority, waitingMinutes: d.waitingMinutes, targetMin: d.targetMin, immediate: true }, dedupeKey: `adm:${d.admissionId}:overdue:${recipient}`, scheduledFor: now,
+      })),
+    );
+  }
+
   /** Envoie les notifications dues : silence nocturne, contact introuvable, réessais avec temporisation. */
   async dispatchDue(now = this.clock(), batch = 50): Promise<number> {
     const due = await this.repo.claimDue(batch, now);
@@ -88,11 +126,16 @@ export class NotificationService {
       this.settings.get<{ start: string; end: string }>('notif.quiet_hours', scope),
       this.settings.get<number>('notif.retry.max', scope),
     ]);
-    const quietEnd = quietHoursEnd(now, quiet, tz);
+    const quietEnd = n.payload['immediate'] === true ? null : quietHoursEnd(now, quiet, tz);
     if (quietEnd) return this.repo.reschedule(n.id, quietEnd, undefined, true);
 
-    const contact = await this.contacts.getContact(n.patientId, n.etablissementId);
-    const to = n.channel === 'EMAIL' ? contact?.email : contact?.phone;
+    let to: string | undefined;
+    if (n.patientId) {
+      const contact = await this.contacts.getContact(n.patientId, n.etablissementId);
+      to = n.channel === 'EMAIL' ? contact?.email : contact?.phone;
+    } else if (n.channel === 'EMAIL') {
+      to = n.recipient;
+    }
     if (!to) return this.repo.markSkipped(n.id, 'aucun contact pour ce canal');
     const sender = this.senders.get(n.channel);
     if (!sender) return this.repo.markFailed(n.id, `aucun fournisseur pour le canal ${n.channel}`);

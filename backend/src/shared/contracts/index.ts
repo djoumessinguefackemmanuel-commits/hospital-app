@@ -52,6 +52,9 @@ export const EventTypes = {
   PATIENT_ADMITTED: 'patient.admitted',
   PATIENT_ORIENTED: 'patient.oriented',
   ADMISSION_CANCELLED: 'admission.cancelled',
+  RDV_ARRIVED: 'rdv.arrived',
+  PATIENT_CALLED: 'patient.called',
+  ADMISSION_WAIT_EXCEEDED: 'admission.wait_exceeded',
 } as const;
 
 // ── Paramétrage ───────────────────────────────────────────────────────────────
@@ -136,4 +139,11 @@ export interface AppointmentForCheckIn {
 /** Lecture d'un rendez-vous pour l'enregistrement à l'arrivée : implémenté par le module consultation. */
 export interface AppointmentLookup {
   findForCheckIn(appointmentId: string, etablissementId: string): Promise<AppointmentForCheckIn | null>;
+}
+
+// ── Personnel (alertes internes) ──────────────────────────────────────────────
+
+/** Adresses e-mail des agents actifs d'un établissement détenant une permission : implémenté par le module auth. */
+export interface StaffDirectory {
+  emailsWithPermission(permission: string, etablissementId: string): Promise<string[]>;
 }

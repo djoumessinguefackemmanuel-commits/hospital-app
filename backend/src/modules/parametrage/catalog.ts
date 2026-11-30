@@ -97,6 +97,8 @@ export const PARAMETRE_CATALOG: NewParametreDefinition[] = [
   def('admission.required_documents', 'LIST', 'Pièces exigées à l\'admission', ['PIECE_IDENTITE'], { validation: { itemType: 'string', pattern: '^[A-Z_]+$' }, permission: 'PARAM_ADMISSION_UPDATE' }),
   def('admission.checkin_early_min', 'INT', 'Arrivée anticipée acceptée avant un rendez-vous (minutes)', 120, { validation: { min: 0, max: 720 }, permission: 'PARAM_ADMISSION_UPDATE' }),
 
+  def('admission.wait_target_min', 'MAP', 'Durée d\'attente cible par priorité (minutes, 0 = immédiat)', { NORMAL: 60, URGENT: 15, VITAL: 0 }, { permission: 'PARAM_ADMISSION_UPDATE' }),
+
   // Facturation
   def('billing.payment.methods', 'LIST', 'Moyens de paiement', ['CASH', 'CARD', 'TRANSFER', 'MOBILE'], { validation: { itemType: 'string', pattern: '^[A-Z_]+$', minItems: 1 }, permission: 'PARAM_FACTURATION_UPDATE' }),
   def('billing.invoice.due_days', 'INT', 'Délai de paiement des factures (jours)', 30, { validation: { min: 0, max: 365 }, permission: 'PARAM_FACTURATION_UPDATE' }),

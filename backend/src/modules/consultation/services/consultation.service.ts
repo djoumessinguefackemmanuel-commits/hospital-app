@@ -139,4 +139,23 @@ export class ConsultationService {
     const { sourceId, targetId } = event.data as { sourceId: string; targetId: string };
     await this.repo.reassignPatient(sourceId, targetId);
   }
+
+  /**
+   * Abonné à `patient.admitted` : le rendez-vous passe à « arrivé » et `rdv.arrived` est publié
+   * (les rappels en attente deviennent sans objet). Idempotent : sans effet si déjà arrivé/clos.
+   */
+  async onPatientAdmitted(event: DomainEvent): Promise<void> {
+    const { appointmentId, patientId } = event.data as { appointmentId?: string | null; patientId: string };
+    if (!appointmentId) return;
+    await this.uow.run(async (tx) => {
+      if (!(await this.repo.markArrived(appointmentId, tx))) return;
+      await this.events.publish({ type: EventTypes.RDV_ARRIVED, data: { appointmentId, patientId }, etablissementId: event.etablissementId, actorId: event.actorId, correlationId: event.correlationId }, tx);
+    });
+  }
+
+  /** Abonné à `admission.cancelled` : un patient parti sans consultation libère son rendez-vous (ARRIVED → BOOKED). */
+  async onAdmissionCancelled(event: DomainEvent): Promise<void> {
+    const { appointmentId } = event.data as { appointmentId?: string | null };
+    if (appointmentId) await this.repo.revertArrived(appointmentId);
+  }
 }

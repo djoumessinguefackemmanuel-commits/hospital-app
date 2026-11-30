@@ -6,13 +6,13 @@ import { AdmissionService } from '../../src/modules/admission/services/admission
 const NOW = new Date('2026-06-01T10:00:00Z');
 const actor = { userId: 'u1', etablissementId: 'e1', permissions: [] as string[] };
 const values: Record<string, unknown> = {
-  'admission.reasons': ['CONSULTATION', 'URGENCE'], 'admission.destinations': ['CONSULTATION', 'URGENCES'], 'admission.required_documents': ['PIECE_IDENTITE'], 'admission.checkin_early_min': 120,
+  'admission.reasons': ['CONSULTATION', 'URGENCE'], 'admission.destinations': ['CONSULTATION', 'URGENCES'], 'admission.required_documents': ['PIECE_IDENTITE'], 'admission.checkin_early_min': 120, 'admission.wait_target_min': { NORMAL: 60, URGENT: 15, VITAL: 0 },
 };
 
 function adm(over: Partial<AdmissionRecord> = {}): AdmissionRecord {
   return {
     id: 'a1', etablissementId: 'e1', reference: 'ADM-2026-000001', patientId: 'p1', appointmentId: null, reason: 'CONSULTATION', priority: 'NORMAL', status: 'WAITING', destination: null,
-    documentsProvided: [], note: null, arrivedAt: NOW, orientedAt: null, orientedBy: null, closedAt: null, cancelReason: null, createdBy: 'u1', ...over,
+    documentsProvided: [], note: null, arrivedAt: NOW, orientedAt: null, orientedBy: null, closedAt: null, cancelReason: null, calledAt: null, callCount: 0, callLocation: null, alertedAt: null, createdBy: 'u1', ...over,
   };
 }
 
@@ -20,7 +20,7 @@ function setup(opts: { stored?: AdmissionRecord; active?: AdmissionRecord | null
   const repo = {
     nextSequence: jest.fn(async () => 42), lockPatient: jest.fn(async () => undefined), findActiveForPatient: jest.fn(async () => opts.active ?? null),
     create: jest.fn(async (i) => adm({ ...i, id: 'new' })), findById: jest.fn(async () => opts.stored ?? null), transition: jest.fn(async () => true),
-    queue: jest.fn(async () => opts.queue ?? []), list: jest.fn(async () => []), reassignPatient: jest.fn(async () => 1),
+    queue: jest.fn(async () => opts.queue ?? []), list: jest.fn(async () => []), recordCall: jest.fn(async () => true), listUnalerted: jest.fn(async () => opts.queue ?? []), markAlerted: jest.fn(async () => true), listAlerted: jest.fn(async () => opts.queue ?? []), reassignPatient: jest.fn(async () => 1),
   };
   const events = { publish: jest.fn(async () => ({}) as never) };
   const settings = { get: jest.fn(async (c: string) => values[c]) };
@@ -99,5 +99,56 @@ describe('AdmissionService — file d\'attente et fusion', () => {
     await svc.list({}, 10, 0, actor);
     await svc.onPatientMerged({ eventId: 'e', type: 'patient.merged', occurredAt: '', data: { sourceId: 's', targetId: 't' } });
     expect(repo.reassignPatient).toHaveBeenCalledWith('s', 't');
+  });
+});
+
+describe('AdmissionService — appel du patient', () => {
+  it('appelle un patient en attente : trace et publie patient.called avec salle et urgence', async () => {
+    const { svc, repo, events } = setup({ stored: adm({ priority: 'URGENT', callCount: 1 }) });
+    const r = await svc.call('a1', 'Box 3', actor);
+    expect(repo.recordCall).toHaveBeenCalledWith('a1', 'Box 3', NOW, undefined);
+    expect(r).toMatchObject({ callCount: 2, callLocation: 'Box 3' });
+    expect(events.publish).toHaveBeenCalledWith(expect.objectContaining({ type: 'patient.called', data: expect.objectContaining({ location: 'Box 3', urgent: true, attempt: 2 }) }), undefined);
+  });
+  it('refuse l\'appel d\'un patient qui n\'est plus en attente, ou introuvable', async () => {
+    const { svc, repo } = setup({ stored: adm() });
+    repo.recordCall.mockResolvedValue(false);
+    await expect(svc.call('a1', 'Box 3', actor)).rejects.toMatchObject({ code: 'admission_not_waiting' });
+    await expect(setup().svc.call('a1', 'Box 3', actor)).rejects.toMatchObject({ status: 404 });
+  });
+  it('écran : références seulement, appelés en tête, orientés exclus', async () => {
+    const t = (min: number) => new Date(NOW.getTime() - min * 60_000);
+    const queue = [adm({ id: 'x', reference: 'R1', arrivedAt: t(30) }), adm({ id: 'y', reference: 'R2', arrivedAt: t(5), calledAt: NOW, callLocation: 'Box 1' }), adm({ id: 'z', reference: 'R3', status: 'ORIENTED' })];
+    const d = await setup({ queue }).svc.display(actor);
+    expect(d.map((e) => e.reference)).toEqual(['R2', 'R1']);
+    expect(d[0]).toEqual({ reference: 'R2', priority: 'NORMAL', status: 'WAITING', waitingMinutes: 5, called: true, location: 'Box 1' });
+    expect(JSON.stringify(d)).not.toContain('patientId');
+  });
+});
+
+describe('AdmissionService — durées cibles et alertes', () => {
+  const t = (min: number) => new Date(NOW.getTime() - min * 60_000);
+  it('la file indique cible et dépassement selon la priorité (orientés non comptés)', async () => {
+    const queue = [adm({ id: 'a', arrivedAt: t(50) }), adm({ id: 'b', arrivedAt: t(75) }), adm({ id: 'c', priority: 'URGENT', arrivedAt: t(20) }), adm({ id: 'd', arrivedAt: t(200), status: 'ORIENTED' })];
+    const q = await setup({ queue }).svc.queue(undefined, 100, actor);
+    const by = Object.fromEntries(q.map((e) => [e.id, e]));
+    expect(by['a']).toMatchObject({ waitTargetMin: 60, overdue: false, overdueByMin: 0 });
+    expect(by['b']).toMatchObject({ overdue: true, overdueByMin: 15 });
+    expect(by['c']).toMatchObject({ waitTargetMin: 15, overdue: true, overdueByMin: 5 });
+    expect(by['d']).toMatchObject({ overdue: false });
+  });
+  it('checkWaitTargets publie une alerte par admission dépassée, une seule fois', async () => {
+    const queue = [adm({ id: 'a', arrivedAt: t(50) }), adm({ id: 'b', arrivedAt: t(75) }), adm({ id: 'v', priority: 'VITAL', arrivedAt: t(1) })];
+    const { svc, repo, events } = setup({ queue });
+    expect(await svc.checkWaitTargets()).toBe(2);
+    expect(events.publish).toHaveBeenCalledTimes(2);
+    expect(events.publish).toHaveBeenCalledWith(expect.objectContaining({ type: 'admission.wait_exceeded', data: expect.objectContaining({ priority: 'VITAL', targetMin: 0 }) }), undefined);
+    repo.markAlerted.mockResolvedValue(false); // déjà alertée par une autre instance
+    events.publish.mockClear();
+    expect(await svc.checkWaitTargets()).toBe(0);
+    expect(events.publish).not.toHaveBeenCalled();
+  });
+  it('liste les alertes en cours', async () => {
+    expect(await setup({ queue: [adm({ alertedAt: NOW })] }).svc.alerts(actor)).toHaveLength(1);
   });
 });

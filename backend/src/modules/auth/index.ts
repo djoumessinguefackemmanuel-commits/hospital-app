@@ -2,7 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { Cache } from '../../core/cache/cache';
 import type { Middlewares } from '../../core/middlewares';
 import type { JwtService } from '../../core/security/jwt';
-import type { EventPublisher, SettingsReader, UnitOfWork } from '../../shared/contracts';
+import type { EventPublisher, SettingsReader, StaffDirectory, UnitOfWork } from '../../shared/contracts';
 import { AuthController } from './controllers/auth.controller';
 import { PrismaAuthRepository, type AuthRepository } from './repositories/auth.repository';
 import { createAuthRoutes } from './routes/auth.routes';
@@ -27,7 +27,8 @@ export function createAuthModule(deps: AuthModuleDeps) {
   const users = new UsersService(deps.repo, deps.uow, deps.events, deps.settings, access);
   const controller = new AuthController(auth, users);
   const createRouter = (middlewares: Middlewares) => createAuthRoutes(controller, middlewares);
-  return { access, auth, users, createRouter };
+  const staff: StaffDirectory = { emailsWithPermission: (permission, etablissementId) => deps.repo.listEmailsByPermission(etablissementId, permission) };
+  return { access, auth, users, staff, createRouter };
 }
 
 export function createPrismaAuthRepository(prisma: PrismaClient): AuthRepository {

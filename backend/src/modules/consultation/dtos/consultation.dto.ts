@@ -25,7 +25,7 @@ export const listAppointmentsQueryDto = z.object({
   patientId: z.string().uuid().optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
-  status: z.enum(['BOOKED', 'CANCELLED', 'COMPLETED', 'NO_SHOW']).optional(),
+  status: z.enum(['BOOKED', 'ARRIVED', 'CANCELLED', 'COMPLETED', 'NO_SHOW']).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });

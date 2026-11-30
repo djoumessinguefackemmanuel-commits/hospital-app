@@ -19,6 +19,8 @@ export interface ConsultationModuleDeps {
 export function createConsultationModule(deps: ConsultationModuleDeps) {
   const service = new ConsultationService(deps.repo, deps.uow, deps.events, deps.settings, deps.access, deps.patients);
   deps.bus.subscribe(EventTypes.PATIENT_MERGED, (e) => service.onPatientMerged(e));
+  deps.bus.subscribe(EventTypes.PATIENT_ADMITTED, (e) => service.onPatientAdmitted(e));
+  deps.bus.subscribe(EventTypes.ADMISSION_CANCELLED, (e) => service.onAdmissionCancelled(e));
   const controller = new ConsultationController(service);
   return { service, createRouter: (m: Middlewares) => createConsultationRoutes(controller, m) };
 }

@@ -18,6 +18,10 @@ export interface AdmissionRecord {
   orientedBy: string | null;
   closedAt: Date | null;
   cancelReason: string | null;
+  calledAt: Date | null;
+  callCount: number;
+  callLocation: string | null;
+  alertedAt: Date | null;
   createdBy: string;
 }
 
@@ -37,6 +41,20 @@ export interface NewAdmission {
 export interface QueueEntry extends AdmissionRecord {
   waitingMinutes: number;
   missingDocuments: string[];
+  /** Durée cible selon la priorité (minutes) et dépassement éventuel. */
+  waitTargetMin: number;
+  overdue: boolean;
+  overdueByMin: number;
+}
+
+/** Entrée de l'écran de salle d'attente : références uniquement, aucun nom ni donnée médicale. */
+export interface DisplayEntry {
+  reference: string;
+  priority: Priority;
+  status: AdmissionStatus;
+  waitingMinutes: number;
+  called: boolean;
+  location: string | null;
 }
 
 export interface AdmissionActor {

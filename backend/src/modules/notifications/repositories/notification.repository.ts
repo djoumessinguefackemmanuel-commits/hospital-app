@@ -18,10 +18,10 @@ export interface NotificationRepository {
 }
 
 type Row = {
-  id: string; etablissementId: string; patientId: string; channel: string; template: string; subjectType: string; subjectId: string;
+  id: string; etablissementId: string; patientId: string | null; recipient: string | null; channel: string; template: string; subjectType: string; subjectId: string;
   payload: unknown; dedupeKey: string; status: string; scheduledFor: Date; attempts: number; lastError: string | null; sentAt: Date | null;
 };
-const toRecord = (r: Row): NotificationRecord => ({ ...r, channel: r.channel as NotificationRecord['channel'], status: r.status as NotificationRecord['status'], payload: (r.payload ?? {}) as Record<string, unknown> });
+const toRecord = (r: Row): NotificationRecord => ({ ...r, patientId: r.patientId ?? undefined, recipient: r.recipient ?? undefined, channel: r.channel as NotificationRecord['channel'], status: r.status as NotificationRecord['status'], payload: (r.payload ?? {}) as Record<string, unknown> });
 
 export class PrismaNotificationRepository implements NotificationRepository {
   constructor(private readonly prisma: PrismaClient) {}
@@ -47,7 +47,7 @@ export class PrismaNotificationRepository implements NotificationRepository {
         SELECT id FROM notifications.notifications
         WHERE status = 'PENDING' AND scheduled_for <= ${now}::timestamptz
         ORDER BY scheduled_for LIMIT ${limit} FOR UPDATE SKIP LOCKED)
-      RETURNING id, etablissement_id AS "etablissementId", patient_id AS "patientId", channel::text AS channel, template,
+      RETURNING id, etablissement_id AS "etablissementId", patient_id AS "patientId", recipient, channel::text AS channel, template,
         subject_type AS "subjectType", subject_id AS "subjectId", payload, dedupe_key AS "dedupeKey", status::text AS status,
         scheduled_for AS "scheduledFor", attempts, last_error AS "lastError", sent_at AS "sentAt"`);
     return rows.map(toRecord);

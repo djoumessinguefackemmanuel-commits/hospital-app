@@ -3,4 +3,7 @@ export const ADMISSION_PERMISSION_CATALOG: { code: string; resource: string; act
   { code: 'ADMISSION_ADMISSION_CREATE', resource: 'ADMISSION', action: 'CREATE' },
   { code: 'ADMISSION_ADMISSION_ORIENT', resource: 'ADMISSION', action: 'ORIENT' },
   { code: 'ADMISSION_ADMISSION_CANCEL', resource: 'ADMISSION', action: 'CANCEL' },
+  { code: 'ADMISSION_ADMISSION_CALL', resource: 'ADMISSION', action: 'CALL' },
+  { code: 'ADMISSION_DISPLAY_READ', resource: 'DISPLAY', action: 'READ' },
+  { code: 'ADMISSION_ALERT_RECEIVE', resource: 'ALERT', action: 'RECEIVE' },
 ];

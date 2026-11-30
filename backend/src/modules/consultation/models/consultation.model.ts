@@ -1,4 +1,4 @@
-export type AppointmentStatus = 'BOOKED' | 'CANCELLED' | 'COMPLETED' | 'NO_SHOW';
+export type AppointmentStatus = 'BOOKED' | 'ARRIVED' | 'CANCELLED' | 'COMPLETED' | 'NO_SHOW';
 
 export interface ScheduleRuleRecord {
   weekday: number;

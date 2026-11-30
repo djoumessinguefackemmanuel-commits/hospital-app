@@ -25,7 +25,7 @@ async function main() {
 
   const store = new PrismaOutboxStore(prisma);
   const bus = new EventBus(store);
-  const { app, notifications } = buildContainer({
+  const { app, notifications, admission } = buildContainer({
     logger,
     bus,
     uow: new PrismaUnitOfWork(prisma),
@@ -62,6 +62,11 @@ async function main() {
   const relay = new OutboxRelay(store, bus, logger);
   relay.start(env.OUTBOX_POLL_MS);
   notifications.start(30_000);
+  // Balayage des attentes dépassées (une alerte par admission, sûr en multi-instances).
+  const waitTimer = setInterval(() => {
+    admission.checkWaitTargets().catch((err) => logger.error({ err }, 'erreur du contrôle des durées d\'attente'));
+  }, 60_000);
+  waitTimer.unref();
 
   const server = app.listen(env.PORT, () => logger.info({ port: env.PORT }, 'HMS backend démarré'));
 
@@ -69,6 +74,7 @@ async function main() {
     logger.info({ signal }, 'arrêt en cours');
     relay.stop();
     notifications.stop();
+    clearInterval(waitTimer);
     server.close(async () => {
       await prisma.$disconnect();
       redis?.disconnect();
