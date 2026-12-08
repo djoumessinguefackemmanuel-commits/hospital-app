@@ -19,7 +19,7 @@ export const listBedsQueryDto = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 export const listStaysQueryDto = z.object({
-  status: z.enum(['PENDING_BED', 'ADMITTED', 'DISCHARGED']).optional(),
+  status: z.enum(['PENDING_BED', 'ADMITTED', 'DISCHARGED', 'CANCELLED']).optional(),
   patientId: uuid.optional(),
   wardId: uuid.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),

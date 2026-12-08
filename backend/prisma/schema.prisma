@@ -617,6 +617,7 @@ enum StayStatus {
   PENDING_BED
   ADMITTED
   DISCHARGED
+  CANCELLED
 
   @@map("stay_status")
   @@schema("hospitalisation")
@@ -694,6 +695,8 @@ model Stay {
   dischargeReason String?    @map("discharge_reason")
   dischargeNote   String?    @map("discharge_note")
   dischargedBy    String?    @map("discharged_by") @db.Uuid
+  cancelReason    String?    @map("cancel_reason")
+  cancelledAt     DateTime?  @map("cancelled_at") @db.Timestamptz
   createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz
   bed             Bed?       @relation(fields: [bedId], references: [id])

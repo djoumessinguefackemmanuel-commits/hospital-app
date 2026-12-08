@@ -32,7 +32,12 @@ export interface HospitalisationRepository {
   dischargeStay(id: string, data: { reason: string; note?: string; by: string; at: Date }, tx?: Tx): Promise<boolean>;
   addMovement(input: NewMovement, tx?: Tx): Promise<void>;
   listMovements(stayId: string): Promise<MovementRecord[]>;
-  reassignPatient(fromPatientId: string, toPatientId: string): Promise<number>;
+  /** Séjours en cours (en attente de lit ou hospitalisé) d'un dossier. */
+  listActiveByPatient(patientId: string, tx?: Tx): Promise<StayRecord[]>;
+  /** PENDING_BED → CANCELLED. */
+  cancelPending(id: string, reason: string, at: Date, tx?: Tx): Promise<boolean>;
+  /** Rattache les séjours de `from` à `to` ; `onlyClosed` limite aux séjours clos (discharged/cancelled). */
+  reassignPatient(fromPatientId: string, toPatientId: string, onlyClosed: boolean, tx?: Tx): Promise<number>;
 }
 
 const isUnique = (err: unknown) => err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
@@ -148,11 +153,14 @@ export class PrismaHospitalisationRepository implements HospitalisationRepositor
   async listMovements(stayId: string) {
     return (await this.prisma.bedMovement.findMany({ where: { stayId }, orderBy: { occurredAt: 'asc' } })) as unknown as MovementRecord[];
   }
-  async reassignPatient(fromPatientId: string, toPatientId: string) {
-    // Deux séjours actifs ne peuvent coexister pour un même dossier (index unique) : si la cible en a déjà un,
-    // seul l'historique (séjours clos) est rattaché ; le séjour actif de la source reste visible pour arbitrage.
-    const targetActive = await this.prisma.stay.findFirst({ where: { patientId: toPatientId, status: { in: ['PENDING_BED', 'ADMITTED'] } }, select: { id: true } });
-    const where = targetActive ? { patientId: fromPatientId, status: 'DISCHARGED' as const } : { patientId: fromPatientId };
-    return (await this.prisma.stay.updateMany({ where, data: { patientId: toPatientId } })).count;
+  async listActiveByPatient(patientId: string, tx?: Tx) {
+    return (await dbOf(this.prisma, tx).stay.findMany({ where: { patientId, status: { in: ['PENDING_BED', 'ADMITTED'] } } })) as StayRecord[];
+  }
+  async cancelPending(id: string, reason: string, at: Date, tx?: Tx) {
+    return (await dbOf(this.prisma, tx).stay.updateMany({ where: { id, status: 'PENDING_BED' }, data: { status: 'CANCELLED', cancelReason: reason, cancelledAt: at } })).count === 1;
+  }
+  async reassignPatient(fromPatientId: string, toPatientId: string, onlyClosed: boolean, tx?: Tx) {
+    const where = onlyClosed ? { patientId: fromPatientId, status: { in: ['DISCHARGED', 'CANCELLED'] as ('DISCHARGED' | 'CANCELLED')[] } } : { patientId: fromPatientId };
+    return (await dbOf(this.prisma, tx).stay.updateMany({ where, data: { patientId: toPatientId } })).count;
   }
 }

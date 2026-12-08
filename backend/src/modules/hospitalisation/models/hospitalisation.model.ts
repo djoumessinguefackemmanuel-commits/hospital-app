@@ -1,5 +1,5 @@
 export type BedStatus = 'AVAILABLE' | 'OCCUPIED' | 'CLEANING' | 'OUT_OF_SERVICE';
-export type StayStatus = 'PENDING_BED' | 'ADMITTED' | 'DISCHARGED';
+export type StayStatus = 'PENDING_BED' | 'ADMITTED' | 'DISCHARGED' | 'CANCELLED';
 export type MovementType = 'ASSIGN' | 'TRANSFER' | 'RELEASE';
 
 export interface WardRecord { id: string; etablissementId: string; code: string; name: string }
@@ -21,6 +21,8 @@ export interface StayRecord {
   dischargeReason: string | null;
   dischargeNote: string | null;
   dischargedBy: string | null;
+  cancelReason: string | null;
+  cancelledAt: Date | null;
 }
 
 export interface NewStay {

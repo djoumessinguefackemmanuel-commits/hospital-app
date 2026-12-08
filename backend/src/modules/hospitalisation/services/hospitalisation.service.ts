@@ -169,9 +169,39 @@ export class HospitalisationService {
     return { ...stay, status: 'DISCHARGED', dischargedAt: now, dischargeReason: input.reason, dischargeNote: input.note ?? null, dischargedBy: actor.userId };
   }
 
-  /** Abonné à `patient.merged` : l'historique d'hospitalisation suit le dossier cible (idempotent). */
+  /**
+   * Abonné à `patient.merged` : l'historique d'hospitalisation suit le dossier cible. Un même patient n'ayant
+   * qu'un séjour actif, on arbitre les doublons selon une règle fixe (idempotent, rejouable) :
+   *  - un séjour hospitalisé l'emporte sur une demande de lit en attente (qui est annulée) ;
+   *  - entre deux demandes en attente, la plus ancienne est conservée ;
+   *  - deux séjours HOSPITALISÉS (patient dans deux lits : donnée contradictoire) ne sont pas tranchés
+   *    automatiquement : l'historique clos est rattaché, les séjours actifs restent en l'état et
+   *    `stay.merge_conflict` est publié pour décision humaine.
+   */
   async onPatientMerged(event: DomainEvent): Promise<void> {
     const { sourceId, targetId } = event.data as { sourceId: string; targetId: string };
-    await this.repo.reassignPatient(sourceId, targetId);
+    const now = this.clock();
+    await this.uow.run(async (tx) => {
+      const [src, tgt] = await Promise.all([this.repo.listActiveByPatient(sourceId, tx), this.repo.listActiveByPatient(targetId, tx)]);
+      const reason = 'Doublon après fusion de dossiers patient';
+      const cancel = async (s: StayRecord) => {
+        if (await this.repo.cancelPending(s.id, reason, now, tx)) {
+          await this.events.publish({ type: EventTypes.STAY_CANCELLED, data: { stayId: s.id, patientId: s.patientId, reason }, etablissementId: s.etablissementId }, tx);
+        }
+      };
+      const s = src[0];
+      const t = tgt[0];
+      if (s && t) {
+        if (s.status === 'ADMITTED' && t.status === 'ADMITTED') {
+          await this.repo.reassignPatient(sourceId, targetId, true, tx);
+          await this.events.publish({ type: EventTypes.STAY_MERGE_CONFLICT, data: { sourceStayId: s.id, targetStayId: t.id, sourcePatientId: sourceId, targetPatientId: targetId }, etablissementId: s.etablissementId }, tx);
+          return;
+        }
+        if (s.status === 'ADMITTED') await cancel(t);
+        else if (t.status === 'ADMITTED') await cancel(s);
+        else await cancel(s.requestedAt <= t.requestedAt ? t : s);
+      }
+      await this.repo.reassignPatient(sourceId, targetId, false, tx);
+    });
   }
 }

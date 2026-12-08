@@ -37,3 +37,13 @@ Ce qui se passe selon les cas :
 
 Pour l'ajouter ensuite : `CREATE EXTENSION btree_gist;` par un administrateur, puis relancer la migration
 d'ajout de la contrainte (nouvelle migration) — l'avertissement disparaît quand `appointments_no_overlap` existe.
+
+## Garde-fou schéma ⇄ migrations
+
+`tests/integration/schema-drift.test.ts` (exécuté par la CI après `db:migrate`) compare `prisma/schema.prisma` à la base
+réellement migrée : tables, colonnes, nullabilité et valeurs d'enum, dans les deux sens. Modifier le schéma sans écrire la
+migration correspondante (ou l'inverse) fait échouer la CI. Contraintes `CHECK`, index partiels et exclusions restent propres
+aux migrations SQL (Prisma ne les décrit pas) et sont couverts par les tests d'intégration des modules.
+
+Marche à suivre pour un changement de schéma : modifier `schema.prisma` → ajouter un dossier `prisma/migrations/<horodatage>_<nom>/migration.sql`
+→ `npm run db:migrate` → `npx jest tests/integration/schema-drift.test.ts`.

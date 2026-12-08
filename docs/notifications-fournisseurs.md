@@ -42,6 +42,14 @@ Trois niveaux, du moins au plus engageant :
 
 Le même essai se lance à la main : `SMTP_HOST=… SMOKE_EMAIL_TO=… npm run smoke:providers` (aucun secret n'est affiché).
 
+### Pas à pas : lancer l'essai avec vos identifiants (à faire par vous, je n'y ai pas accès)
+1. Sur GitHub : dépôt → *Settings* → *Secrets and variables* → *Actions* → *New repository secret*. Créez un secret par ligne :
+   `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` — et, pour le SMS, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`.
+   Pour un premier essai gratuit : Mailtrap *Email Testing* (identifiants dans *Inboxes → SMTP Settings*) et les *Test credentials* Twilio avec `TWILIO_FROM=+15005550006`.
+2. Onglet *Actions* → workflow **provider-smoke** → *Run workflow* → renseignez `email_to` (votre adresse) et/ou `sms_to` (votre numéro au format +33…).
+3. Lisez le résultat du job : `E-mail : OK (v***@…)` / `SMS : OK (+33*****…)`. Un échec affiche la cause (authentification, numéro non vérifié…), jamais le secret.
+4. Ne collez jamais ces valeurs dans une conversation, un ticket ou le dépôt ; en production elles vivent dans les variables d'environnement du serveur (`SMTP_*`, `TWILIO_*`, `NOTIFY_EMAIL_DRIVER=smtp`, `NOTIFY_SMS_DRIVER=twilio`).
+
 ## Vérifier avant la mise en service
 1. Essai à blanc avec Mailtrap (e-mail) et un compte d'essai Twilio (numéro vérifié).
 2. Vérifier la plage de silence (`notif.quiet_hours`) et les canaux actifs (`notif.channels.enabled`).

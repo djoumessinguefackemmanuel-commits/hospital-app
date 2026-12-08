@@ -152,4 +152,19 @@ maybe('API hospitalisation : lits, séjours, concurrence (PostgreSQL réel)', ()
     await bus.dispatch({ eventId: randomUUID(), type: 'patient.oriented', occurredAt: new Date().toISOString(), etablissementId: h.stay.etablissementId, data: { admissionId: randomUUID(), patientId: h.patientId, destination: 'HOSPITALISATION', priority: 'URGENT' } });
     expect(await prisma.stay.count({ where: { patientId: h.patientId } })).toBe(1);
   });
+
+  it('fusion de dossiers : le doublon en attente est annulé, l\'hospitalisé conservé, l\'historique suit la cible', async () => {
+    const target = await hospitalise('E');
+    const source = await hospitalise('F');
+    expect((await api.post(`/api/v1/hospitalisation/stays/${target.stay.id}/assign`).set(bearer(manager)).send({ bedId: beds[0] })).status).toBeLessThan(500); // lit éventuellement déjà pris : sans incidence ici
+    await prisma.stay.update({ where: { id: target.stay.id }, data: { status: 'ADMITTED', bedId: beds[1] } }).catch(() => undefined);
+    await bus.dispatch({ eventId: randomUUID(), type: 'patient.merged', occurredAt: new Date().toISOString(), data: { sourceId: source.patientId, targetId: target.patientId } });
+    const src = await prisma.stay.findUniqueOrThrow({ where: { id: source.stay.id } });
+    expect(src).toMatchObject({ status: 'CANCELLED', patientId: target.patientId });
+    expect(src.cancelReason).toMatch(/fusion/);
+    expect((await prisma.stay.findUniqueOrThrow({ where: { id: target.stay.id } })).status).toBe('ADMITTED');
+    // rejeu : sans effet
+    await bus.dispatch({ eventId: randomUUID(), type: 'patient.merged', occurredAt: new Date().toISOString(), data: { sourceId: source.patientId, targetId: target.patientId } });
+    expect(await prisma.stay.count({ where: { patientId: target.patientId } })).toBe(2);
+  });
 });

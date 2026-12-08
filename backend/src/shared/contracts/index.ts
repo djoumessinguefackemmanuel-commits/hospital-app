@@ -58,6 +58,8 @@ export const EventTypes = {
   STAY_BED_ASSIGNED: 'stay.bed_assigned',
   STAY_TRANSFERRED: 'stay.transferred',
   STAY_DISCHARGED: 'stay.discharged',
+  STAY_CANCELLED: 'stay.cancelled',
+  STAY_MERGE_CONFLICT: 'stay.merge_conflict',
 } as const;
 
 // ── Paramétrage ───────────────────────────────────────────────────────────────

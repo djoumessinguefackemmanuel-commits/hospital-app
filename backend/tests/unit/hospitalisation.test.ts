@@ -7,10 +7,10 @@ const actor: HospiActor = { userId: 'u1', etablissementId: 'e1', permissions: []
 const bed = (over: Partial<BedRecord> = {}): BedRecord => ({ id: 'b1', etablissementId: 'e1', wardId: 'w1', roomId: 'r1', code: 'B1', status: 'AVAILABLE', ...over });
 const stay = (over: Partial<StayRecord> = {}): StayRecord => ({
   id: 's1', etablissementId: 'e1', reference: 'HOSP-2026-000001', patientId: 'p1', admissionId: 'a1', priority: 'NORMAL', status: 'PENDING_BED', bedId: null,
-  requestedAt: new Date(NOW.getTime() - 30 * 60_000), admittedAt: null, dischargedAt: null, dischargeReason: null, dischargeNote: null, dischargedBy: null, ...over,
+  requestedAt: new Date(NOW.getTime() - 30 * 60_000), admittedAt: null, dischargedAt: null, dischargeReason: null, dischargeNote: null, dischargedBy: null, cancelReason: null, cancelledAt: null, ...over,
 });
 
-function setup(opts: { stay?: StayRecord; beds?: BedRecord[]; pending?: StayRecord[]; cleaning?: boolean; existing?: StayRecord } = {}) {
+function setup(opts: { active?: Record<string, StayRecord[]>; stay?: StayRecord; beds?: BedRecord[]; pending?: StayRecord[]; cleaning?: boolean; existing?: StayRecord } = {}) {
   const beds = new Map((opts.beds ?? [bed()]).map((b) => [b.id, { ...b }]));
   const repo = {
     createWard: jest.fn(async (e: string, code: string, name: string) => ({ id: 'w1', etablissementId: e, code, name })),
@@ -40,6 +40,8 @@ function setup(opts: { stay?: StayRecord; beds?: BedRecord[]; pending?: StayReco
     dischargeStay: jest.fn(async () => true),
     addMovement: jest.fn(async () => undefined),
     listMovements: jest.fn(async () => []),
+    listActiveByPatient: jest.fn(async (patientId: string) => opts.active?.[patientId] ?? []),
+    cancelPending: jest.fn(async () => true),
     reassignPatient: jest.fn(async () => 1),
   };
   const events = { publish: jest.fn(async () => undefined) };
@@ -130,6 +132,42 @@ describe('HospitalisationService — statut des lits', () => {
     repo.findWard.mockResolvedValueOnce({ id: 'w1', etablissementId: 'autre', code: 'W', name: 'W' });
     await expect(svc.createRoom({ wardId: 'w1', code: 'R2' }, actor)).rejects.toMatchObject({ code: 'ward_not_found' });
     await svc.onPatientMerged({ eventId: 'x', type: 'patient.merged', occurredAt: '', data: { sourceId: 'p1', targetId: 'p2' } });
-    expect(repo.reassignPatient).toHaveBeenCalledWith('p1', 'p2');
+    expect(repo.reassignPatient).toHaveBeenCalledWith('p1', 'p2', false, undefined);
+  });
+});
+
+describe('HospitalisationService — fusion de dossiers avec séjours actifs', () => {
+  const merged = { eventId: 'x', type: 'patient.merged', occurredAt: '', data: { sourceId: 'p1', targetId: 'p2' } };
+  const t = (m: number) => new Date(NOW.getTime() - m * 60_000);
+  const src = (over: Partial<StayRecord>) => stay({ id: 'src', patientId: 'p1', ...over });
+  const tgt = (over: Partial<StayRecord>) => stay({ id: 'tgt', patientId: 'p2', ...over });
+
+  it('sans séjour actif en face : tout est rattaché au dossier cible', async () => {
+    const { svc, repo, events } = setup({ active: { p1: [src({ status: 'ADMITTED', bedId: 'b1' })] } });
+    await svc.onPatientMerged(merged);
+    expect(repo.cancelPending).not.toHaveBeenCalled();
+    expect(repo.reassignPatient).toHaveBeenCalledWith('p1', 'p2', false, undefined);
+    expect(events.publish).not.toHaveBeenCalled();
+  });
+  it('hospitalisé contre demande en attente : la demande est annulée, l\'hospitalisé est conservé', async () => {
+    const a = setup({ active: { p1: [src({ status: 'PENDING_BED' })], p2: [tgt({ status: 'ADMITTED', bedId: 'b1' })] } });
+    await a.svc.onPatientMerged(merged);
+    expect(a.repo.cancelPending).toHaveBeenCalledWith('src', expect.any(String), NOW, undefined);
+    expect(a.events.publish).toHaveBeenCalledWith(expect.objectContaining({ type: 'stay.cancelled' }), undefined);
+    const b = setup({ active: { p1: [src({ status: 'ADMITTED', bedId: 'b1' })], p2: [tgt({ status: 'PENDING_BED' })] } });
+    await b.svc.onPatientMerged(merged);
+    expect(b.repo.cancelPending).toHaveBeenCalledWith('tgt', expect.any(String), NOW, undefined);
+  });
+  it('deux demandes en attente : la plus ancienne est conservée', async () => {
+    const { svc, repo } = setup({ active: { p1: [src({ requestedAt: t(60) })], p2: [tgt({ requestedAt: t(10) })] } });
+    await svc.onPatientMerged(merged);
+    expect(repo.cancelPending).toHaveBeenCalledWith('tgt', expect.any(String), NOW, undefined);
+  });
+  it('deux séjours hospitalisés : rien n\'est tranché, seul l\'historique clos est rattaché, conflit signalé', async () => {
+    const { svc, repo, events } = setup({ active: { p1: [src({ status: 'ADMITTED', bedId: 'b1' })], p2: [tgt({ status: 'ADMITTED', bedId: 'b2' })] } });
+    await svc.onPatientMerged(merged);
+    expect(repo.cancelPending).not.toHaveBeenCalled();
+    expect(repo.reassignPatient).toHaveBeenCalledWith('p1', 'p2', true, undefined);
+    expect(events.publish).toHaveBeenCalledWith(expect.objectContaining({ type: 'stay.merge_conflict', data: expect.objectContaining({ sourceStayId: 'src', targetStayId: 'tgt' }) }), undefined);
   });
 });
