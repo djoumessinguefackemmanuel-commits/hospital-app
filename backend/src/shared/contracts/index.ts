@@ -55,6 +55,9 @@ export const EventTypes = {
   RDV_ARRIVED: 'rdv.arrived',
   PATIENT_CALLED: 'patient.called',
   ADMISSION_WAIT_EXCEEDED: 'admission.wait_exceeded',
+  STAY_BED_ASSIGNED: 'stay.bed_assigned',
+  STAY_TRANSFERRED: 'stay.transferred',
+  STAY_DISCHARGED: 'stay.discharged',
 } as const;
 
 // ── Paramétrage ───────────────────────────────────────────────────────────────

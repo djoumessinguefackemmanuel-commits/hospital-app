@@ -11,7 +11,7 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
-  schemas  = ["auth", "parametrage", "shared", "patients", "consultation", "notifications", "admission", "personnel"]
+  schemas  = ["auth", "parametrage", "shared", "patients", "consultation", "notifications", "admission", "personnel", "hospitalisation"]
 }
 
 // ───────────────────────────── parametrage ─────────────────────────────
@@ -601,4 +601,135 @@ model StaffProfile {
   @@index([etablissementId])
   @@map("staff_profiles")
   @@schema("personnel")
+}
+
+enum BedStatus {
+  AVAILABLE
+  OCCUPIED
+  CLEANING
+  OUT_OF_SERVICE
+
+  @@map("bed_status")
+  @@schema("hospitalisation")
+}
+
+enum StayStatus {
+  PENDING_BED
+  ADMITTED
+  DISCHARGED
+
+  @@map("stay_status")
+  @@schema("hospitalisation")
+}
+
+enum MovementType {
+  ASSIGN
+  TRANSFER
+  RELEASE
+
+  @@map("movement_type")
+  @@schema("hospitalisation")
+}
+
+model Ward {
+  id              String   @id @default(uuid()) @db.Uuid
+  etablissementId String   @map("etablissement_id") @db.Uuid
+  code            String
+  name            String
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+  rooms           Room[]
+  beds            Bed[]
+
+  @@unique([etablissementId, code])
+  @@map("wards")
+  @@schema("hospitalisation")
+}
+
+model Room {
+  id              String   @id @default(uuid()) @db.Uuid
+  etablissementId String   @map("etablissement_id") @db.Uuid
+  wardId          String   @map("ward_id") @db.Uuid
+  code            String
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+  ward            Ward     @relation(fields: [wardId], references: [id])
+  beds            Bed[]
+
+  @@unique([wardId, code])
+  @@map("rooms")
+  @@schema("hospitalisation")
+}
+
+model Bed {
+  id              String    @id @default(uuid()) @db.Uuid
+  etablissementId String    @map("etablissement_id") @db.Uuid
+  wardId          String    @map("ward_id") @db.Uuid
+  roomId          String    @map("room_id") @db.Uuid
+  code            String
+  status          BedStatus @default(AVAILABLE)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  ward            Ward      @relation(fields: [wardId], references: [id])
+  room            Room      @relation(fields: [roomId], references: [id])
+  stays           Stay[]
+
+  @@unique([etablissementId, code])
+  @@index([wardId, status])
+  @@map("beds")
+  @@schema("hospitalisation")
+}
+
+model Stay {
+  id              String     @id @default(uuid()) @db.Uuid
+  etablissementId String     @map("etablissement_id") @db.Uuid
+  /// Référence lisible (ex. HOSP-2026-000007)
+  reference       String
+  patientId       String     @map("patient_id") @db.Uuid
+  admissionId     String     @unique @map("admission_id") @db.Uuid
+  priority        String     @default("NORMAL")
+  status          StayStatus @default(PENDING_BED)
+  bedId           String?    @map("bed_id") @db.Uuid
+  requestedAt     DateTime   @default(now()) @map("requested_at") @db.Timestamptz
+  admittedAt      DateTime?  @map("admitted_at") @db.Timestamptz
+  dischargedAt    DateTime?  @map("discharged_at") @db.Timestamptz
+  dischargeReason String?    @map("discharge_reason")
+  dischargeNote   String?    @map("discharge_note")
+  dischargedBy    String?    @map("discharged_by") @db.Uuid
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+  bed             Bed?       @relation(fields: [bedId], references: [id])
+  movements       BedMovement[]
+
+  @@unique([etablissementId, reference])
+  @@index([etablissementId, status, requestedAt])
+  @@index([patientId])
+  @@map("stays")
+  @@schema("hospitalisation")
+}
+
+model BedMovement {
+  id              String       @id @default(uuid()) @db.Uuid
+  etablissementId String       @map("etablissement_id") @db.Uuid
+  stayId          String       @map("stay_id") @db.Uuid
+  patientId       String       @map("patient_id") @db.Uuid
+  type            MovementType
+  fromBedId       String?      @map("from_bed_id") @db.Uuid
+  toBedId         String?      @map("to_bed_id") @db.Uuid
+  reason          String?
+  occurredAt      DateTime     @map("occurred_at") @db.Timestamptz
+  byUserId        String       @map("by_user_id") @db.Uuid
+  stay            Stay         @relation(fields: [stayId], references: [id])
+
+  @@index([stayId, occurredAt])
+  @@map("bed_movements")
+  @@schema("hospitalisation")
+}
+
+model StayCounter {
+  etablissementId String @map("etablissement_id") @db.Uuid
+  year            Int
+  last            Int    @default(0)
+
+  @@id([etablissementId, year])
+  @@map("stay_counters")
+  @@schema("hospitalisation")
 }

@@ -7,6 +7,7 @@ import { PATIENT_PERMISSION_CATALOG } from '../../src/modules/patients/catalog';
 import { CONSULT_PERMISSION_CATALOG } from '../../src/modules/consultation/catalog';
 import { NOTIF_PERMISSION_CATALOG } from '../../src/modules/notifications/catalog';
 import { ADMISSION_PERMISSION_CATALOG } from '../../src/modules/admission/catalog';
+import { HOSPI_PERMISSION_CATALOG } from '../../src/modules/hospitalisation/catalog';
 import { PERSONNEL_PERMISSION_CATALOG } from '../../src/modules/personnel/catalog';
 import { hashPassword } from '../../src/core/security/password';
 
@@ -22,14 +23,16 @@ const label = (code: string) => code.toLowerCase().replace(/_/g, ' ').replace(/^
 /** Séparation des tâches : l'approbateur d'un paramètre critique n'est pas l'administrateur qui le modifie. */
 const CLINICAL_READERS = ['MEDECIN', 'CHIRURGIEN', 'ANESTHESISTE', 'OBSTETRICIEN', 'PEDIATRE', 'IDE', 'IADE', 'IBODE', 'SAGE_FEMME', 'CHEF_SERVICE'];
 const PRACTITIONERS = ['MEDECIN', 'CHIRURGIEN', 'OBSTETRICIEN', 'PEDIATRE'];
+const HOSPI_READ = ['HOSPI_BED_READ', 'HOSPI_STAY_READ'];
+const NURSES = ['IDE', 'SAGE_FEMME'];
 const ROLE_PERMISSIONS: Record<string, (code: string) => boolean> = {
-  RECEPTIONNISTE: (c) => ['PATIENT_DOSSIER_READ', 'PATIENT_DOSSIER_CREATE', 'PATIENT_DOSSIER_UPDATE', 'PATIENT_FUSION_REQUEST', 'CONSULT_RDV_READ', 'CONSULT_RDV_CREATE', 'CONSULT_RDV_CANCEL', 'NOTIF_NOTIFICATION_READ', 'ADMISSION_ADMISSION_READ', 'ADMISSION_ADMISSION_CREATE', 'ADMISSION_ADMISSION_ORIENT', 'ADMISSION_ADMISSION_CALL', 'ADMISSION_DISPLAY_READ'].includes(c),
+  RECEPTIONNISTE: (c) => ['PATIENT_DOSSIER_READ', 'PATIENT_DOSSIER_CREATE', 'PATIENT_DOSSIER_UPDATE', 'PATIENT_FUSION_REQUEST', 'CONSULT_RDV_READ', 'CONSULT_RDV_CREATE', 'CONSULT_RDV_CANCEL', 'NOTIF_NOTIFICATION_READ', 'ADMISSION_ADMISSION_READ', 'ADMISSION_ADMISSION_CREATE', 'ADMISSION_ADMISSION_ORIENT', 'ADMISSION_ADMISSION_CALL', 'ADMISSION_DISPLAY_READ', 'HOSPI_BED_READ', 'HOSPI_STAY_READ'].includes(c),
   ARCHIVISTE: (c) => ['PATIENT_DOSSIER_READ', 'PATIENT_DOSSIER_UPDATE', 'PATIENT_FUSION_REQUEST'].includes(c),
-  ...Object.fromEntries(CLINICAL_READERS.map((r) => [r, (c: string) => c === 'PATIENT_DOSSIER_READ' || c === 'CONSULT_RDV_READ' || c === 'ADMISSION_ADMISSION_READ'])),
+  ...Object.fromEntries(CLINICAL_READERS.map((r) => [r, (c: string) => c === 'PATIENT_DOSSIER_READ' || c === 'CONSULT_RDV_READ' || c === 'ADMISSION_ADMISSION_READ' || HOSPI_READ.includes(c) || (NURSES.includes(r) && c === 'HOSPI_STAY_ASSIGN')])),
   ...Object.fromEntries(
-    PRACTITIONERS.map((r) => [r, (c: string) => ['PATIENT_DOSSIER_READ', 'CONSULT_RDV_READ', 'CONSULT_RDV_PRACTITIONER'].includes(c)]),
+    PRACTITIONERS.map((r) => [r, (c: string) => ['PATIENT_DOSSIER_READ', 'CONSULT_RDV_READ', 'CONSULT_RDV_PRACTITIONER', 'HOSPI_BED_READ', 'HOSPI_STAY_READ', 'HOSPI_STAY_DISCHARGE'].includes(c)]),
   ),
-  CHEF_SERVICE: (c) => ['PATIENT_DOSSIER_READ', 'CONSULT_RDV_READ', 'CONSULT_RDV_CANCEL', 'CONSULT_RDV_CANCEL_LATE', 'CONSULT_AGENDA_UPDATE', 'ADMISSION_ADMISSION_READ', 'ADMISSION_ADMISSION_CANCEL', 'ADMISSION_ADMISSION_CALL', 'ADMISSION_ALERT_RECEIVE'].includes(c),
+  CHEF_SERVICE: (c) => ['PATIENT_DOSSIER_READ', 'CONSULT_RDV_READ', 'CONSULT_RDV_CANCEL', 'CONSULT_RDV_CANCEL_LATE', 'CONSULT_AGENDA_UPDATE', 'ADMISSION_ADMISSION_READ', 'ADMISSION_ADMISSION_CANCEL', 'ADMISSION_ADMISSION_CALL', 'ADMISSION_ALERT_RECEIVE', 'HOSPI_BED_READ', 'HOSPI_BED_MANAGE', 'HOSPI_STAY_READ', 'HOSPI_STAY_ASSIGN', 'HOSPI_STAY_DISCHARGE'].includes(c),
   RESP_RH: (c) => ['RH_PROFIL_READ', 'RH_PROFIL_UPDATE'].includes(c),
   ADMIN_SYSTEME: (c) => c !== 'PARAM_PARAMETRE_APPROVE',
   DIRECTEUR: (c) => ['PARAM_PARAMETRE_READ', 'PARAM_PARAMETRE_APPROVE', 'AUTH_USER_READ', 'AUTH_ROLE_READ', 'PATIENT_FUSION_APPROVE', 'PATIENT_FUSION_REQUEST'].includes(c),
@@ -54,6 +57,7 @@ async function main() {
     ...CONSULT_PERMISSION_CATALOG.map((p) => ({ ...p, module: 'consultation' })),
     ...NOTIF_PERMISSION_CATALOG.map((p) => ({ ...p, module: 'notifications' })),
     ...ADMISSION_PERMISSION_CATALOG.map((p) => ({ ...p, module: 'admission' })),
+    ...HOSPI_PERMISSION_CATALOG.map((p) => ({ ...p, module: 'hospitalisation' })),
     ...PERSONNEL_PERMISSION_CATALOG.map((p) => ({ ...p, module: 'personnel' })),
   ];
   for (const p of permissions) {

@@ -99,6 +99,10 @@ export const PARAMETRE_CATALOG: NewParametreDefinition[] = [
 
   def('admission.wait_target_min', 'MAP', 'Durée d\'attente cible par priorité (minutes, 0 = immédiat)', { NORMAL: 60, URGENT: 15, VITAL: 0 }, { permission: 'PARAM_ADMISSION_UPDATE' }),
 
+  // Hospitalisation
+  def('hospi.discharge_reasons', 'LIST', 'Motifs de sortie d\'hospitalisation', ['HOME', 'TRANSFER_OUT', 'AGAINST_ADVICE', 'DECEASED'], { validation: { itemType: 'string', pattern: '^[A-Z_]+$', minItems: 1 }, permission: 'PARAM_HOSPI_UPDATE' }),
+  def('hospi.cleaning_required', 'BOOL', 'Nettoyage obligatoire du lit après chaque sortie ou transfert', true, { permission: 'PARAM_HOSPI_UPDATE' }),
+
   // Facturation
   def('billing.payment.methods', 'LIST', 'Moyens de paiement', ['CASH', 'CARD', 'TRANSFER', 'MOBILE'], { validation: { itemType: 'string', pattern: '^[A-Z_]+$', minItems: 1 }, permission: 'PARAM_FACTURATION_UPDATE' }),
   def('billing.invoice.due_days', 'INT', 'Délai de paiement des factures (jours)', 30, { validation: { min: 0, max: 365 }, permission: 'PARAM_FACTURATION_UPDATE' }),
@@ -114,7 +118,7 @@ export const PARAMETRAGE_PERMISSIONS: { code: string; resource: string; action: 
   { code: 'PARAM_PARAMETRE_READ', resource: 'PARAMETRE', action: 'READ' },
   { code: 'PARAM_PARAMETRE_UPDATE', resource: 'PARAMETRE', action: 'UPDATE' },
   { code: 'PARAM_PARAMETRE_APPROVE', resource: 'PARAMETRE', action: 'APPROVE' },
-  ...['LOCALISATION', 'SECURITE', 'AUDIT', 'SAUVEGARDE', 'PATIENT', 'RDV', 'ADMISSION', 'FACTURATION', 'NOTIF'].map((r) => ({
+  ...['LOCALISATION', 'SECURITE', 'AUDIT', 'SAUVEGARDE', 'PATIENT', 'RDV', 'ADMISSION', 'HOSPI', 'FACTURATION', 'NOTIF'].map((r) => ({
     code: `PARAM_${r}_UPDATE`,
     resource: r,
     action: 'UPDATE',
