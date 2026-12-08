@@ -10,6 +10,8 @@ const HOUR = 3_600_000;
 const SUBJECT = 'APPOINTMENT';
 const ADMISSION_SUBJECT = 'ADMISSION';
 export const ALERT_PERMISSION = 'ADMISSION_ALERT_RECEIVE';
+const EMERGENCY_SUBJECT = 'EMERGENCY_VISIT';
+export const EMERGENCY_ALERT_PERMISSION = 'URGENCES_ALERT_RECEIVE';
 
 interface RdvCreated { appointmentId: string; patientId: string; startsAt: string; reminderOffsetsH?: number[] }
 interface RdvCancelled { appointmentId: string; patientId: string; startsAt?: string }
@@ -91,27 +93,42 @@ export class NotificationService {
   }
 
   /**
-   * `admission.wait_exceeded` : alerte les agents habilités (ADMISSION_ALERT_RECEIVE) par les canaux de leur
-   * profil (e-mail par défaut), si le canal est actif dans l'établissement. Une fois par agent, canal et admission.
+   * Alerte interne : prévient les agents détenant `permission` par les canaux de leur profil (e-mail par défaut),
+   * si le canal est actif dans l'établissement. Une fois par agent, canal et sujet (clé de déduplication).
    */
-  async onWaitExceeded(event: DomainEvent): Promise<void> {
-    if (!event.etablissementId) return;
-    const enabled = await this.channels(event.etablissementId);
-    const d = event.data as { admissionId: string; reference: string; priority: string; waitingMinutes: number; targetMin: number };
+  private async alertStaff(etablissementId: string, permission: string, template: string, subjectType: string, subjectId: string, keyPrefix: string, payload: Record<string, unknown>): Promise<void> {
+    const enabled = await this.channels(etablissementId);
     const now = this.clock();
     const items: NewNotification[] = [];
-    for (const c of await this.staff.contactsWithPermission(ALERT_PERMISSION, event.etablissementId)) {
+    for (const c of await this.staff.contactsWithPermission(permission, etablissementId)) {
       for (const channel of c.channels.filter((ch) => enabled.includes(ch))) {
         const recipient = channel === 'EMAIL' ? c.email : c.phone;
         if (!recipient) continue;
         items.push({
-          etablissementId: event.etablissementId, recipient, channel, template: 'admission.wait_exceeded', subjectType: ADMISSION_SUBJECT, subjectId: d.admissionId,
-          payload: { reference: d.reference, priority: d.priority, waitingMinutes: d.waitingMinutes, targetMin: d.targetMin, immediate: true },
-          dedupeKey: `adm:${d.admissionId}:overdue:${channel}:${recipient}`, scheduledFor: now,
+          etablissementId, recipient, channel, template, subjectType, subjectId, payload: { ...payload, immediate: true },
+          dedupeKey: `${keyPrefix}:${channel}:${recipient}`, scheduledFor: now,
         });
       }
     }
     await this.repo.createMany(items);
+  }
+
+  /** `admission.wait_exceeded` : attente dépassée en salle d'attente de l'accueil. */
+  async onWaitExceeded(event: DomainEvent): Promise<void> {
+    if (!event.etablissementId) return;
+    const d = event.data as { admissionId: string; reference: string; priority: string; waitingMinutes: number; targetMin: number };
+    await this.alertStaff(event.etablissementId, ALERT_PERMISSION, 'admission.wait_exceeded', ADMISSION_SUBJECT, d.admissionId, `adm:${d.admissionId}:overdue`, {
+      reference: d.reference, priority: d.priority, waitingMinutes: d.waitingMinutes, targetMin: d.targetMin,
+    });
+  }
+
+  /** `emergency.delay_exceeded` : attente de triage ou du médecin dépassée aux urgences. */
+  async onEmergencyDelayExceeded(event: DomainEvent): Promise<void> {
+    if (!event.etablissementId) return;
+    const d = event.data as { visitId: string; reference: string; kind: string; level: number | null; waitingMinutes: number; targetMin: number };
+    await this.alertStaff(event.etablissementId, EMERGENCY_ALERT_PERMISSION, 'urgences.delay_exceeded', EMERGENCY_SUBJECT, d.visitId, `urg:${d.visitId}:${d.kind}`, {
+      reference: d.reference, kind: d.kind, level: d.level, waitingMinutes: d.waitingMinutes, targetMin: d.targetMin,
+    });
   }
 
   /** Envoie les notifications dues : silence nocturne, contact introuvable, réessais avec temporisation. */

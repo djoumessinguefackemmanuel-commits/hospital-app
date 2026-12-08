@@ -28,6 +28,7 @@ export function createNotificationsModule(deps: NotificationsModuleDeps) {
   deps.bus.subscribe(EventTypes.RDV_ARRIVED, (e) => service.onRdvArrived(e));
   deps.bus.subscribe(EventTypes.PATIENT_CALLED, (e) => service.onPatientCalled(e));
   deps.bus.subscribe(EventTypes.ADMISSION_WAIT_EXCEEDED, (e) => service.onWaitExceeded(e));
+  deps.bus.subscribe(EventTypes.EMERGENCY_DELAY_EXCEEDED, (e) => service.onEmergencyDelayExceeded(e));
   const controller = new NotificationController(service);
   return { service, createRouter: (m: Middlewares) => createNotificationRoutes(controller, m) };
 }

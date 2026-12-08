@@ -179,4 +179,12 @@ describe('NotificationService — arrivée, appel et alertes', () => {
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: 'chef@h.fr' }));
     expect(contacts.getContact).toHaveBeenCalledTimes(1);
   });
+  it('emergency.delay_exceeded alerte les agents URGENCES_ALERT_RECEIVE avec un message sans identité', async () => {
+    const { svc, repo, staff } = setup();
+    await svc.onEmergencyDelayExceeded(ev('emergency.delay_exceeded', { visitId: 'v1', reference: 'URG-2026-000001', kind: 'CARE', level: 2, waitingMinutes: 15, targetMin: 10 }));
+    expect(staff.contactsWithPermission).toHaveBeenCalledWith('URGENCES_ALERT_RECEIVE', 'e1');
+    const items = repo.createMany.mock.calls[0]![0] as { template: string; dedupeKey: string; payload: Record<string, unknown> }[];
+    expect(items.every((i) => i.template === 'urgences.delay_exceeded' && i.payload['immediate'] === true)).toBe(true);
+    expect(items.map((i) => i.dedupeKey)).toContain('urg:v1:CARE:EMAIL:chef@h.fr');
+  });
 });

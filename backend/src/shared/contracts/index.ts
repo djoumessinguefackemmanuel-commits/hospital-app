@@ -59,6 +59,9 @@ export const EventTypes = {
   STAY_TRANSFERRED: 'stay.transferred',
   STAY_DISCHARGED: 'stay.discharged',
   STAY_CANCELLED: 'stay.cancelled',
+  EMERGENCY_TRIAGED: 'emergency.triaged',
+  EMERGENCY_DELAY_EXCEEDED: 'emergency.delay_exceeded',
+  EMERGENCY_CLOSED: 'emergency.closed',
   STAY_MERGE_CONFLICT: 'stay.merge_conflict',
 } as const;
 

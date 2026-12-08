@@ -21,6 +21,10 @@ export function renderTemplate(template: string, channel: Channel, payload: Reco
       subject: 'Attente dépassée en salle d\'attente',
       body: `Admission ${String(payload['reference'] ?? '')} (priorité ${String(payload['priority'] ?? '')}) : ${String(payload['waitingMinutes'] ?? '?')} min d'attente pour une cible de ${String(payload['targetMin'] ?? '?')} min.`,
     },
+    'urgences.delay_exceeded': {
+      subject: 'Urgences : délai dépassé',
+      body: `Passage ${String(payload['reference'] ?? '')} : ${payload['kind'] === 'TRIAGE' ? 'attente de triage' : `attente du médecin (niveau ${String(payload['level'] ?? '?')})`} de ${String(payload['waitingMinutes'] ?? '?')} min pour une cible de ${String(payload['targetMin'] ?? '?')} min.`,
+    },
     'rdv.cancelled': { subject: 'Annulation de votre rendez-vous', body: `Votre rendez-vous prévu ${date} a été annulé. Contactez-nous pour en fixer un nouveau.` },
   };
   const t = text[template];

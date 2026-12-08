@@ -11,7 +11,7 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
-  schemas  = ["auth", "parametrage", "shared", "patients", "consultation", "notifications", "admission", "personnel", "hospitalisation"]
+  schemas  = ["auth", "parametrage", "shared", "patients", "consultation", "notifications", "admission", "personnel", "hospitalisation", "urgences"]
 }
 
 // ───────────────────────────── parametrage ─────────────────────────────
@@ -735,4 +735,86 @@ model StayCounter {
   @@id([etablissementId, year])
   @@map("stay_counters")
   @@schema("hospitalisation")
+}
+
+enum VisitStatus {
+  WAITING_TRIAGE
+  TRIAGED
+  IN_CARE
+  CLOSED
+
+  @@map("visit_status")
+  @@schema("urgences")
+}
+
+enum VisitOutcome {
+  HOSPITALISATION
+  HOME
+  TRANSFER_OUT
+  DECEASED
+  LEFT_WITHOUT_CARE
+
+  @@map("visit_outcome")
+  @@schema("urgences")
+}
+
+/// Passage aux urgences (identité provisoire possible jusqu'à l'identification du patient).
+model Visit {
+  id                  String        @id @default(uuid()) @db.Uuid
+  etablissementId     String        @map("etablissement_id") @db.Uuid
+  reference           String
+  patientId           String?       @map("patient_id") @db.Uuid
+  provisionalIdentity String?       @map("provisional_identity")
+  complaint           String
+  vital               Boolean       @default(false)
+  status              VisitStatus   @default(WAITING_TRIAGE)
+  triageLevel         Int?          @map("triage_level") @db.SmallInt
+  triagedAt           DateTime?     @map("triaged_at") @db.Timestamptz
+  triagedBy           String?       @map("triaged_by") @db.Uuid
+  location            String?
+  careStartedAt       DateTime?     @map("care_started_at") @db.Timestamptz
+  careBy              String?       @map("care_by") @db.Uuid
+  outcome             VisitOutcome?
+  outcomeNote         String?       @map("outcome_note")
+  closedAt            DateTime?     @map("closed_at") @db.Timestamptz
+  closedBy            String?       @map("closed_by") @db.Uuid
+  arrivedAt           DateTime      @default(now()) @map("arrived_at") @db.Timestamptz
+  triageAlertedAt     DateTime?     @map("triage_alerted_at") @db.Timestamptz
+  careAlertedAt       DateTime?     @map("care_alerted_at") @db.Timestamptz
+  createdBy           String        @map("created_by") @db.Uuid
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  triages             Triage[]
+
+  @@unique([etablissementId, reference])
+  @@index([etablissementId, status, arrivedAt])
+  @@index([patientId])
+  @@map("visits")
+  @@schema("urgences")
+}
+
+model Triage {
+  id              String   @id @default(uuid()) @db.Uuid
+  etablissementId String   @map("etablissement_id") @db.Uuid
+  visitId         String   @map("visit_id") @db.Uuid
+  level           Int      @db.SmallInt
+  complaint       String
+  vitals          Json     @default("{}")
+  byUserId        String   @map("by_user_id") @db.Uuid
+  at              DateTime @db.Timestamptz
+  visit           Visit    @relation(fields: [visitId], references: [id])
+
+  @@index([visitId, at])
+  @@map("triages")
+  @@schema("urgences")
+}
+
+model VisitCounter {
+  etablissementId String @map("etablissement_id") @db.Uuid
+  year            Int
+  last            Int    @default(0)
+
+  @@id([etablissementId, year])
+  @@map("visit_counters")
+  @@schema("urgences")
 }

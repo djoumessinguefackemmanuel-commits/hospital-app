@@ -25,7 +25,7 @@ async function main() {
 
   const store = new PrismaOutboxStore(prisma);
   const bus = new EventBus(store);
-  const { app, notifications, admission } = buildContainer({
+  const { app, notifications, admission, urgences } = buildContainer({
     logger,
     bus,
     uow: new PrismaUnitOfWork(prisma),
@@ -64,6 +64,7 @@ async function main() {
   notifications.start(30_000);
   // Balayage des attentes dépassées (une alerte par admission, sûr en multi-instances).
   const waitTimer = setInterval(() => {
+    urgences.checkDelays().catch((err) => logger.error({ err }, 'erreur du contrôle des délais des urgences'));
     admission.checkWaitTargets().catch((err) => logger.error({ err }, 'erreur du contrôle des durées d\'attente'));
   }, 60_000);
   waitTimer.unref();
