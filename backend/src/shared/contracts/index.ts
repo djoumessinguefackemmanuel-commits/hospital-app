@@ -66,6 +66,8 @@ export const EventTypes = {
   LAB_SAMPLE_COLLECTED: 'lab.sample.collected',
   LAB_RESULT_READY: 'lab.result.ready',
   ALERT_CRITICAL: 'alert.critical',
+  ALERT_CRITICAL_UNACKNOWLEDGED: 'alert.critical_unacknowledged',
+  LAB_RESULT_CORRECTED: 'lab.result.corrected',
 } as const;
 
 // ── Paramétrage ───────────────────────────────────────────────────────────────
@@ -129,7 +131,14 @@ export interface PatientDirectory {
 
 /** Données démographiques utiles à l'interprétation clinique (valeurs de référence) : implémenté par le module patients. */
 export interface PatientDemographics {
-  get(patientId: string, etablissementId: string): Promise<{ birthDate: Date; sex: 'M' | 'F' | 'OTHER' | 'UNKNOWN' } | null>;
+  get(patientId: string, etablissementId: string): Promise<{ birthDate: Date; sex: 'M' | 'F' | 'OTHER' | 'UNKNOWN'; lastName: string; firstName: string; mrn: string } | null>;
+}
+
+export type EncounterType = 'CONSULTATION' | 'STAY' | 'EMERGENCY';
+
+/** Un contexte de soins (consultation, séjour, passage aux urgences) existe-t-il pour ce patient ? Assemblé par app.ts. */
+export interface EncounterLookup {
+  belongsTo(type: EncounterType, id: string, patientId: string, etablissementId: string): Promise<boolean>;
 }
 
 // ── Contact patient ───────────────────────────────────────────────────────────

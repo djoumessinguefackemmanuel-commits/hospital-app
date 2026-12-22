@@ -27,6 +27,8 @@ export function renderTemplate(template: string, channel: Channel, payload: Reco
     },
     'labo.result_ready': { subject: 'Résultats de laboratoire disponibles', body: `Les résultats de la demande ${String(payload['reference'] ?? '')} sont validés et consultables dans le dossier.` },
     'labo.critical': { subject: 'Résultat critique à traiter', body: `Résultat critique sur la demande ${String(payload['reference'] ?? '')} : contactez le laboratoire sans attendre.` },
+    'labo.corrected': { subject: 'Compte rendu de laboratoire corrigé', body: `Le compte rendu de la demande ${String(payload['reference'] ?? '')} a été corrigé : consultez la nouvelle version dans le dossier.` },
+    'labo.critical_unack': { subject: 'Résultat critique non pris en compte', body: `Demande ${String(payload['reference'] ?? '')} : résultat critique sans accusé de réception depuis ${String(payload['waitingMinutes'] ?? '?')} min. Joignez le prescripteur.` },
     'rdv.cancelled': { subject: 'Annulation de votre rendez-vous', body: `Votre rendez-vous prévu ${date} a été annulé. Contactez-nous pour en fixer un nouveau.` },
   };
   const t = text[template];

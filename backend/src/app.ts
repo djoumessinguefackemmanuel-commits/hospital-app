@@ -190,7 +190,13 @@ export function buildContainer(deps: AppDeps) {
     demographics: {
       get: async (patientId, etablissementId) => {
         const p = await deps.patientRepo.findById(patientId);
-        return p && p.etablissementId === etablissementId ? { birthDate: p.birthDate, sex: p.sex } : null;
+        return p && p.etablissementId === etablissementId ? { birthDate: p.birthDate, sex: p.sex, lastName: p.lastName, firstName: p.firstName, mrn: p.mrn } : null;
+      },
+    },
+    encounters: {
+      belongsTo: async (type, id, patientId, etablissementId) => {
+        const e = type === 'CONSULTATION' ? await deps.consultationRepo.findAppointment(id) : type === 'STAY' ? await deps.hospitalisationRepo.findStay(id) : await deps.urgencesRepo.find(id);
+        return !!e && e.etablissementId === etablissementId && e.patientId === patientId;
       },
     },
     settings: parametrage.service,
@@ -225,5 +231,5 @@ export function buildContainer(deps: AppDeps) {
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(deps.logger));
-  return { app, notifications: notifications.service, admission: admission.service, urgences: urgences.service };
+  return { app, notifications: notifications.service, admission: admission.service, urgences: urgences.service, laboratoire: laboratoire.service };
 }

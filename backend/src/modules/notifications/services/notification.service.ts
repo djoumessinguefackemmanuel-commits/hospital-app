@@ -156,8 +156,22 @@ export class NotificationService {
   /** `alert.critical` : valeur critique, le prescripteur est prévenu tout de suite, même la nuit. */
   async onCriticalAlert(event: DomainEvent): Promise<void> {
     if (!event.etablissementId) return;
-    const d = event.data as { orderId: string; reference: string; orderedBy: string };
-    await this.alertUser(event.etablissementId, d.orderedBy, 'labo.critical', 'LAB_ORDER', d.orderId, `lab:${d.orderId}:critical`, { reference: d.reference }, true);
+    const d = event.data as { orderId: string; reference: string; orderedBy: string; correctionId?: string };
+    await this.alertUser(event.etablissementId, d.orderedBy, 'labo.critical', 'LAB_ORDER', d.orderId, `lab:${d.orderId}:critical${d.correctionId ? `:${d.correctionId}` : ''}`, { reference: d.reference }, true);
+  }
+
+  /** `lab.result.corrected` : un compte rendu déjà publié a été corrigé. */
+  async onLabCorrected(event: DomainEvent): Promise<void> {
+    if (!event.etablissementId) return;
+    const d = event.data as { orderId: string; reference: string; orderedBy: string; correctionId: string };
+    await this.alertUser(event.etablissementId, d.orderedBy, 'labo.corrected', 'LAB_ORDER', d.orderId, `lab:${d.orderId}:corrected:${d.correctionId}`, { reference: d.reference }, false);
+  }
+
+  /** `alert.critical_unacknowledged` : le laboratoire est prévenu qu'une valeur critique n'a pas été prise en compte. */
+  async onCriticalUnacknowledged(event: DomainEvent): Promise<void> {
+    if (!event.etablissementId) return;
+    const d = event.data as { orderId: string; reference: string; waitingMinutes: number };
+    await this.alertStaff(event.etablissementId, 'LABO_ALERT_RECEIVE', 'labo.critical_unack', 'LAB_ORDER', d.orderId, `lab:${d.orderId}:unack`, { reference: d.reference, waitingMinutes: d.waitingMinutes });
   }
 
   /** Envoie les notifications dues : silence nocturne, contact introuvable, réessais avec temporisation. */

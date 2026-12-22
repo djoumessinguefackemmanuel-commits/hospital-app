@@ -3,7 +3,7 @@ import type { Request } from 'express';
 import { wrap } from '../../../core/http/async-handler';
 import type { Middlewares } from '../../../core/middlewares';
 import type { LaboratoireController } from '../controllers/laboratoire.controller';
-import { addRangeDto, analyteListQueryDto, createAnalyteDto, createOrderDto, idParamsDto, listQueryDto, rejectDto, resultsDto } from '../dtos/laboratoire.dto';
+import { addRangeDto, analyteListQueryDto, cancelDto, correctDto, createAnalyteDto, createOrderDto, idParamsDto, instrumentDto, listQueryDto, rejectDto, resultsDto } from '../dtos/laboratoire.dto';
 
 export const LABO_PERMISSIONS = {
   CATALOG_READ: 'LABO_CATALOG_READ',
@@ -14,6 +14,10 @@ export const LABO_PERMISSIONS = {
   RECEIVE: 'LABO_SAMPLE_RECEIVE',
   ENTER: 'LABO_RESULT_ENTER',
   VALIDATE: 'LABO_RESULT_VALIDATE',
+  CORRECT: 'LABO_RESULT_CORRECT',
+  CANCEL: 'LABO_ORDER_CANCEL',
+  INSTRUMENT: 'LABO_INSTRUMENT_IMPORT',
+  CRITICAL: 'LABO_CRITICAL_ACK',
 } as const;
 
 export function createLaboratoireRoutes(c: LaboratoireController, m: Middlewares): Router {
@@ -37,5 +41,11 @@ export function createLaboratoireRoutes(c: LaboratoireController, m: Middlewares
   r.post('/orders/:id/reject', m.authenticate, m.authorize(P.RECEIVE), m.auditLog('LABO_SAMPLE_REJECT', { resourceId: rid }), m.validate({ params: idParamsDto, body: rejectDto }), limit('lab-reject', 60), wrap(c.reject));
   r.put('/orders/:id/results', m.authenticate, m.authorize(P.ENTER), m.auditLog('LABO_RESULT_ENTER', { resourceId: rid }), m.validate({ params: idParamsDto, body: resultsDto }), limit('lab-results', 120), wrap(c.enterResults));
   r.post('/orders/:id/validate', m.authenticate, m.authorize(P.VALIDATE), m.auditLog('LABO_RESULT_VALIDATE', { resourceId: rid }), idOnly, limit('lab-validate', 60), wrap(c.validate));
+  r.post('/orders/:id/cancel', m.authenticate, m.authorize(P.CANCEL), m.auditLog('LABO_ORDER_CANCEL', { resourceId: rid }), m.validate({ params: idParamsDto, body: cancelDto }), limit('lab-cancel', 60), wrap(c.cancel));
+  r.post('/orders/:id/corrections', m.authenticate, m.authorize(P.CORRECT), m.auditLog('LABO_RESULT_CORRECT', { resourceId: rid }), m.validate({ params: idParamsDto, body: correctDto }), limit('lab-correct', 60), wrap(c.correct));
+  r.get('/orders/:id/report', m.authenticate, m.authorize(P.ORDER_READ), m.auditLog('LABO_REPORT_DOWNLOAD', { resourceId: rid }), idOnly, limit('lab-report', 60), wrap(c.report));
+  r.post('/instrument/results', m.authenticate, m.authorize(P.INSTRUMENT), m.auditLog('LABO_INSTRUMENT_IMPORT'), m.validate({ body: instrumentDto }), limit('lab-instrument', 120), wrap(c.importInstrument));
+  r.get('/critical-alerts', m.authenticate, m.authorize(P.ORDER_READ), m.auditLog('LABO_CRITICAL_LIST'), limit('lab-crit-list', 240), wrap(c.criticalPending));
+  r.post('/orders/:id/acknowledge-critical', m.authenticate, m.authorize(P.ORDER_READ), m.auditLog('LABO_CRITICAL_ACK', { resourceId: rid }), idOnly, limit('lab-crit-ack', 120), wrap(c.acknowledgeCritical));
   return r;
 }

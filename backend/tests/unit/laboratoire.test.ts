@@ -64,7 +64,7 @@ describe('LaboratoireService — validation automatique et séparation des tâch
   const item = (code: string, over: Partial<OrderItemRecord> = {}): OrderItemRecord => ({ id: `i-${code}`, orderId: 'o1', analyteId: `a-${code}`, analyteCode: code, analyteName: code, unit: 'u', value: null, flag: null, comment: null, enteredBy: null, enteredAt: null, ...over });
   const base = (over: Partial<OrderRecord>): OrderRecord => ({
     id: 'o1', etablissementId: 'e1', reference: 'LAB-2026-000001', patientId: 'p1', orderedBy: 'doc', priority: 'ROUTINE', status: 'RECEIVED', clinicalNote: null, collectionCount: 1, sampleBarcode: 'b',
-    collectedAt: null, collectedBy: null, receivedAt: null, receivedBy: null, rejectedAt: null, rejectedBy: null, rejectionReason: null, validatedAt: null, validatedBy: null, autoValidated: false, criticalAlertedAt: null, createdAt: new Date(), items: [], ...over,
+    collectedAt: null, collectedBy: null, receivedAt: null, receivedBy: null, rejectedAt: null, rejectedBy: null, rejectionReason: null, validatedAt: null, validatedBy: null, autoValidated: false, criticalAlertedAt: null, criticalAckAt: null, criticalAckBy: null, criticalEscalatedAt: null, correctedAt: null, cancelledAt: null, cancelledBy: null, cancelReason: null, sourceType: null, sourceId: null, createdAt: new Date(), items: [], ...over,
   });
   function setup(order: OrderRecord, settings: Record<string, unknown>) {
     const published: string[] = [];
@@ -78,7 +78,8 @@ describe('LaboratoireService — validation automatique et séparation des tâch
       { run: async (fn: (tx: unknown) => Promise<unknown>) => fn(undefined) } as never,
       { publish: async (e: { type: string }) => void published.push(e.type) } as never,
       { isAccessible: async () => true },
-      { get: async () => ({ birthDate: new Date('1985-03-03'), sex: 'M' as const }) },
+      { get: async () => ({ birthDate: new Date('1985-03-03'), sex: 'M' as const, lastName: 'Doe', firstName: 'J', mrn: 'M1' }) },
+      { belongsTo: async () => true },
       { get: async (k: string) => settings[k] } as never,
     );
     return { svc, repo, published };
@@ -112,5 +113,32 @@ describe('LaboratoireService — validation automatique et séparation des tâch
     const off = setup(resulted, { 'security.sod.rules': { laboratoire: [] } });
     await expect(off.svc.validate('o1', bio)).resolves.toBeDefined();
     expect(off.published).toEqual(['lab.result.ready']);
+  });
+});
+
+describe('LaboratoireService — remontée des valeurs critiques sans accusé', () => {
+  const t0 = new Date('2026-06-01T12:00:00Z');
+  const row = (id: string, minutesAgo: number) => ({ id, etablissementId: 'e1', reference: `R-${id}`, orderedBy: 'doc', criticalAlertedAt: new Date(t0.getTime() - minutesAgo * 60_000) });
+  function setup(rows: ReturnType<typeof row>[], max = 30) {
+    const published: { type: string; data: { orderId: string } }[] = [];
+    const repo = { listCriticalOverdue: jest.fn(async () => rows), markCriticalEscalated: jest.fn(async (id: string) => id !== 'deja') };
+    const svc = new LaboratoireService(
+      repo as unknown as LaboratoireRepository,
+      { run: async (fn: (tx: unknown) => Promise<unknown>) => fn(undefined) } as never,
+      { publish: async (e: { type: string; data: { orderId: string } }) => void published.push(e) } as never,
+      { isAccessible: async () => true }, { get: async () => null }, { belongsTo: async () => true },
+      { get: async () => max } as never, () => t0,
+    );
+    return { svc, repo, published };
+  }
+  it('remonte seulement les alertes qui dépassent le délai paramétré', async () => {
+    const { svc, published } = setup([row('vieux', 45), row('recent', 10)]);
+    expect(await svc.checkCriticalAcks()).toBe(1);
+    expect(published.map((p) => [p.type, p.data.orderId])).toEqual([['alert.critical_unacknowledged', 'vieux']]);
+  });
+  it('une alerte déjà remontée par une autre instance n\'est pas republiée', async () => {
+    const { svc, published } = setup([row('deja', 90)]);
+    expect(await svc.checkCriticalAcks()).toBe(0);
+    expect(published).toHaveLength(0);
   });
 });

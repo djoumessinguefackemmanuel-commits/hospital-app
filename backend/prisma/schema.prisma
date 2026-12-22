@@ -827,6 +827,7 @@ enum OrderStatus {
   IN_ANALYSIS
   RESULTED
   VALIDATED
+  CANCELLED
 
   @@map("order_status")
   @@schema("laboratoire")
@@ -916,14 +917,27 @@ model LabOrder {
   validatedBy       String?       @map("validated_by") @db.Uuid
   autoValidated     Boolean       @default(false) @map("auto_validated")
   criticalAlertedAt DateTime?     @map("critical_alerted_at") @db.Timestamptz
+  criticalAckAt     DateTime?     @map("critical_ack_at") @db.Timestamptz
+  criticalAckBy     String?       @map("critical_ack_by") @db.Uuid
+  criticalEscalatedAt DateTime?   @map("critical_escalated_at") @db.Timestamptz
+  correctedAt       DateTime?     @map("corrected_at") @db.Timestamptz
+  cancelledAt       DateTime?     @map("cancelled_at") @db.Timestamptz
+  cancelledBy       String?       @map("cancelled_by") @db.Uuid
+  cancelReason      String?       @map("cancel_reason")
+  /// Contexte de soins : CONSULTATION | STAY | EMERGENCY
+  sourceType        String?       @map("source_type")
+  sourceId          String?       @map("source_id") @db.Uuid
   createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz
   items             OrderItem[]
+  corrections       ResultCorrection[]
 
   @@unique([etablissementId, reference])
   @@unique([etablissementId, sampleBarcode])
   @@index([etablissementId, status, createdAt])
   @@index([patientId])
+  @@index([sourceType, sourceId])
+  @@index([etablissementId, criticalAlertedAt])
   @@map("orders")
   @@schema("laboratoire")
 }
@@ -942,6 +956,7 @@ model OrderItem {
   enteredAt   DateTime?   @map("entered_at") @db.Timestamptz
   order       LabOrder    @relation(fields: [orderId], references: [id])
   analyte     Analyte     @relation(fields: [analyteId], references: [id])
+  corrections ResultCorrection[]
 
   @@unique([orderId, analyteId])
   @@map("order_items")
@@ -955,5 +970,26 @@ model OrderCounter {
 
   @@id([etablissementId, year])
   @@map("order_counters")
+  @@schema("laboratoire")
+}
+
+/// Correction d'un résultat déjà validé : valeur d'origine conservée.
+model ResultCorrection {
+  id          String     @id @default(uuid()) @db.Uuid
+  orderId     String     @map("order_id") @db.Uuid
+  itemId      String     @map("item_id") @db.Uuid
+  analyteCode String     @map("analyte_code")
+  oldValue    Float      @map("old_value")
+  oldFlag     ResultFlag @map("old_flag")
+  newValue    Float      @map("new_value")
+  newFlag     ResultFlag @map("new_flag")
+  reason      String
+  byUserId    String     @map("by_user_id") @db.Uuid
+  at          DateTime   @db.Timestamptz
+  order       LabOrder   @relation(fields: [orderId], references: [id])
+  item        OrderItem  @relation(fields: [itemId], references: [id])
+
+  @@index([orderId, at])
+  @@map("result_corrections")
   @@schema("laboratoire")
 }

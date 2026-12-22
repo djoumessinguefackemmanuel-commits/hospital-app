@@ -1,7 +1,8 @@
 import type { PrismaClient } from '@prisma/client';
 import { dbOf } from '../../../core/database/prisma';
 import type { Tx } from '../../../shared/contracts';
-import type { AnalyteRecord, OrderFilter, OrderPriority, OrderRecord, OrderStatus, RangeSex, ResultFlag } from '../models/laboratoire.model';
+import type { EncounterType } from '../../../shared/contracts';
+import type { AnalyteRecord, CorrectionRecord, OrderFilter, OrderPriority, OrderRecord, OrderStatus, RangeSex, ResultFlag } from '../models/laboratoire.model';
 
 export interface NewRange { sex?: RangeSex; ageMinDays: number; ageMaxDays?: number; low?: number; high?: number }
 
@@ -14,7 +15,8 @@ export interface LaboratoireRepository {
   findAnalyte(id: string): Promise<AnalyteRecord | null>;
 
   nextSequence(etablissementId: string, year: number, tx?: Tx): Promise<number>;
-  createOrder(input: { etablissementId: string; reference: string; patientId: string; orderedBy: string; priority: OrderPriority; clinicalNote?: string; analytes: AnalyteRecord[] }, tx?: Tx): Promise<OrderRecord>;
+  createOrder(input: { etablissementId: string; reference: string; patientId: string; orderedBy: string; priority: OrderPriority; clinicalNote?: string; sourceType?: EncounterType; sourceId?: string; analytes: AnalyteRecord[] }, tx?: Tx): Promise<OrderRecord>;
+  findByBarcode(etablissementId: string, barcode: string): Promise<OrderRecord | null>;
   findOrder(id: string): Promise<OrderRecord | null>;
   listOrders(etablissementId: string, filter: OrderFilter, limit: number, offset: number): Promise<OrderRecord[]>;
 
@@ -32,6 +34,18 @@ export interface LaboratoireRepository {
   validate(id: string, data: { by: string | null; at: Date; auto: boolean }, tx?: Tx): Promise<boolean>;
   /** Marque l'alerte critique ; vrai pour le seul appelant qui l'a posée. */
   markCriticalAlerted(id: string, at: Date, tx?: Tx): Promise<boolean>;
+  /** ORDERED, COLLECTED, RECEIVED ou REJECTED → CANCELLED (aucun résultat saisi). */
+  cancel(id: string, data: { by: string; at: Date; reason: string }, tx?: Tx): Promise<boolean>;
+  /** Corrige un item d'une demande VALIDATED et garde la valeur d'origine ; faux si la demande n'est plus validée. */
+  applyCorrection(orderId: string, item: { id: string; analyteCode: string; value: number | null; flag: ResultFlag | null }, change: { value: number; flag: ResultFlag; reason: string; by: string; at: Date }, tx?: Tx): Promise<CorrectionRecord | null>;
+  /** Après une correction qui rend une valeur critique : l'alerte est rouverte (nouvel accusé nécessaire). */
+  rearmCritical(id: string, at: Date, tx?: Tx): Promise<void>;
+  acknowledgeCritical(id: string, by: string, at: Date): Promise<boolean>;
+  /** Demandes avec valeur critique non accusée (toutes, ou celles d'un prescripteur). */
+  listCriticalPending(etablissementId: string, orderedBy: string | undefined, limit: number): Promise<OrderRecord[]>;
+  /** Alertes critiques non accusées depuis avant `before` et pas encore remontées. */
+  listCriticalOverdue(before: Date, limit: number): Promise<OrderRecord[]>;
+  markCriticalEscalated(id: string, at: Date, tx?: Tx): Promise<boolean>;
   reassignPatient(fromPatientId: string, toPatientId: string): Promise<number>;
 }
 
@@ -67,7 +81,7 @@ export class PrismaLaboratoireRepository implements LaboratoireRepository {
     });
     return row.last;
   }
-  async createOrder(input: { etablissementId: string; reference: string; patientId: string; orderedBy: string; priority: OrderPriority; clinicalNote?: string; analytes: AnalyteRecord[] }, tx?: Tx) {
+  async createOrder(input: { etablissementId: string; reference: string; patientId: string; orderedBy: string; priority: OrderPriority; clinicalNote?: string; sourceType?: EncounterType; sourceId?: string; analytes: AnalyteRecord[] }, tx?: Tx) {
     const { analytes, ...data } = input;
     const row = await dbOf(this.prisma, tx).labOrder.create({
       data: { ...data, items: { create: analytes.map((a) => ({ analyteId: a.id, analyteCode: a.code, analyteName: a.name, unit: a.unit })) } },
@@ -76,11 +90,14 @@ export class PrismaLaboratoireRepository implements LaboratoireRepository {
     return row as unknown as OrderRecord;
   }
   async findOrder(id: string) {
-    return (await this.prisma.labOrder.findUnique({ where: { id }, include: { items: { orderBy: { analyteCode: 'asc' } } } })) as unknown as OrderRecord | null;
+    return (await this.prisma.labOrder.findUnique({ where: { id }, include: { items: { orderBy: { analyteCode: 'asc' } }, corrections: { orderBy: { at: 'asc' } } } })) as unknown as OrderRecord | null;
+  }
+  async findByBarcode(etablissementId: string, barcode: string) {
+    return (await this.prisma.labOrder.findUnique({ where: { etablissementId_sampleBarcode: { etablissementId, sampleBarcode: barcode } }, include: { items: { orderBy: { analyteCode: 'asc' } } } })) as unknown as OrderRecord | null;
   }
   async listOrders(etablissementId: string, f: OrderFilter, limit: number, offset: number) {
     return (await this.prisma.labOrder.findMany({
-      where: { etablissementId, ...(f.status ? { status: f.status } : {}), ...(f.patientId ? { patientId: f.patientId } : {}), ...(f.priority ? { priority: f.priority } : {}) },
+      where: { etablissementId, ...(f.status ? { status: f.status } : {}), ...(f.patientId ? { patientId: f.patientId } : {}), ...(f.priority ? { priority: f.priority } : {}), ...(f.sourceType ? { sourceType: f.sourceType } : {}), ...(f.sourceId ? { sourceId: f.sourceId } : {}) },
       orderBy: { createdAt: 'desc' }, take: limit, skip: offset,
     })) as unknown as OrderRecord[];
   }
@@ -122,6 +139,42 @@ export class PrismaLaboratoireRepository implements LaboratoireRepository {
   }
   async markCriticalAlerted(id: string, at: Date, tx?: Tx) {
     return (await dbOf(this.prisma, tx).labOrder.updateMany({ where: { id, criticalAlertedAt: null }, data: { criticalAlertedAt: at } })).count === 1;
+  }
+  async cancel(id: string, d: { by: string; at: Date; reason: string }, tx?: Tx) {
+    return (await dbOf(this.prisma, tx).labOrder.updateMany({
+      where: { id, status: { in: ['ORDERED', 'COLLECTED', 'RECEIVED', 'REJECTED'] } },
+      data: { status: 'CANCELLED', cancelledAt: d.at, cancelledBy: d.by, cancelReason: d.reason },
+    })).count === 1;
+  }
+  async applyCorrection(orderId: string, item: { id: string; analyteCode: string; value: number | null; flag: ResultFlag | null }, c: { value: number; flag: ResultFlag; reason: string; by: string; at: Date }, tx?: Tx) {
+    const db = dbOf(this.prisma, tx);
+    // La garde sur le statut verrouille la demande : une correction et une autre opération ne s'entrecroisent pas.
+    if ((await db.labOrder.updateMany({ where: { id: orderId, status: 'VALIDATED' }, data: { correctedAt: c.at } })).count !== 1) return null;
+    await db.orderItem.update({ where: { id: item.id, orderId }, data: { value: c.value, flag: c.flag } });
+    return (await db.resultCorrection.create({
+      data: { orderId, itemId: item.id, analyteCode: item.analyteCode, oldValue: item.value!, oldFlag: item.flag!, newValue: c.value, newFlag: c.flag, reason: c.reason, byUserId: c.by, at: c.at },
+    })) as unknown as CorrectionRecord;
+  }
+  async rearmCritical(id: string, at: Date, tx?: Tx) {
+    await dbOf(this.prisma, tx).labOrder.update({ where: { id }, data: { criticalAlertedAt: at, criticalAckAt: null, criticalAckBy: null, criticalEscalatedAt: null } });
+  }
+  async acknowledgeCritical(id: string, by: string, at: Date) {
+    return (await this.prisma.labOrder.updateMany({ where: { id, criticalAlertedAt: { not: null }, criticalAckAt: null }, data: { criticalAckAt: at, criticalAckBy: by } })).count === 1;
+  }
+  async listCriticalPending(etablissementId: string, orderedBy: string | undefined, limit: number) {
+    return (await this.prisma.labOrder.findMany({
+      where: { etablissementId, criticalAlertedAt: { not: null }, criticalAckAt: null, status: { not: 'CANCELLED' }, ...(orderedBy ? { orderedBy } : {}) },
+      include: { items: { orderBy: { analyteCode: 'asc' } } }, orderBy: { criticalAlertedAt: 'asc' }, take: limit,
+    })) as unknown as OrderRecord[];
+  }
+  async listCriticalOverdue(before: Date, limit: number) {
+    return (await this.prisma.labOrder.findMany({
+      where: { criticalAlertedAt: { not: null, lt: before }, criticalAckAt: null, criticalEscalatedAt: null, status: { not: 'CANCELLED' } },
+      orderBy: { criticalAlertedAt: 'asc' }, take: limit,
+    })) as unknown as OrderRecord[];
+  }
+  async markCriticalEscalated(id: string, at: Date, tx?: Tx) {
+    return (await dbOf(this.prisma, tx).labOrder.updateMany({ where: { id, criticalAckAt: null, criticalEscalatedAt: null }, data: { criticalEscalatedAt: at } })).count === 1;
   }
   async reassignPatient(fromPatientId: string, toPatientId: string) {
     return (await this.prisma.labOrder.updateMany({ where: { patientId: fromPatientId }, data: { patientId: toPatientId } })).count;

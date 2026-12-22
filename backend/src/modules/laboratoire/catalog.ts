@@ -7,4 +7,9 @@ export const LABO_PERMISSION_CATALOG: { code: string; resource: string; action: 
   { code: 'LABO_SAMPLE_RECEIVE', resource: 'SAMPLE', action: 'RECEIVE' },
   { code: 'LABO_RESULT_ENTER', resource: 'RESULT', action: 'ENTER' },
   { code: 'LABO_RESULT_VALIDATE', resource: 'RESULT', action: 'VALIDATE' },
+  { code: 'LABO_RESULT_CORRECT', resource: 'RESULT', action: 'CORRECT' },
+  { code: 'LABO_ORDER_CANCEL', resource: 'ORDER', action: 'CANCEL' },
+  { code: 'LABO_INSTRUMENT_IMPORT', resource: 'INSTRUMENT', action: 'IMPORT' },
+  { code: 'LABO_CRITICAL_ACK', resource: 'CRITICAL', action: 'ACK' },
+  { code: 'LABO_ALERT_RECEIVE', resource: 'ALERT', action: 'RECEIVE' },
 ];

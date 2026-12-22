@@ -105,6 +105,7 @@ export const PARAMETRE_CATALOG: NewParametreDefinition[] = [
 
   // Laboratoire
   def('lab.critical_values', 'JSON', 'Seuils critiques par analyse : { "CODE": { "low": n, "high": n } } (l\'alerte part au prescripteur avant validation)', { K: { low: 2.5, high: 6.5 }, GLU: { low: 2.2, high: 25 } }, { permission: 'PARAM_LABO_UPDATE', critical: true }),
+  def('lab.critical_ack_max_min', 'INT', 'Délai (minutes) au-delà duquel une valeur critique sans accusé de réception est remontée au laboratoire', 30, { validation: { min: 1, max: 1440 }, permission: 'PARAM_LABO_UPDATE' }),
   def('lab.autovalidation.enabled', 'BOOL', 'Validation automatique des demandes entièrement normales (sans biologiste)', false, { permission: 'PARAM_LABO_UPDATE', critical: true }),
 
   // Hospitalisation
