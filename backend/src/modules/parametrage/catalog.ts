@@ -103,6 +103,10 @@ export const PARAMETRE_CATALOG: NewParametreDefinition[] = [
   def('triage.target_delay_min', 'MAP', 'Délai cible porte-médecin par niveau de triage (minutes, 1 = vital … 5 = moins urgent)', { '1': 0, '2': 10, '3': 30, '4': 60, '5': 120 }, { permission: 'PARAM_URGENCES_UPDATE' }),
   def('urgences.triage_wait_max_min', 'INT', 'Attente maximale avant triage (minutes)', 15, { validation: { min: 1, max: 120 }, permission: 'PARAM_URGENCES_UPDATE' }),
 
+  // Laboratoire
+  def('lab.critical_values', 'JSON', 'Seuils critiques par analyse : { "CODE": { "low": n, "high": n } } (l\'alerte part au prescripteur avant validation)', { K: { low: 2.5, high: 6.5 }, GLU: { low: 2.2, high: 25 } }, { permission: 'PARAM_LABO_UPDATE', critical: true }),
+  def('lab.autovalidation.enabled', 'BOOL', 'Validation automatique des demandes entièrement normales (sans biologiste)', false, { permission: 'PARAM_LABO_UPDATE', critical: true }),
+
   // Hospitalisation
   def('hospi.discharge_reasons', 'LIST', 'Motifs de sortie d\'hospitalisation', ['HOME', 'TRANSFER_OUT', 'AGAINST_ADVICE', 'DECEASED'], { validation: { itemType: 'string', pattern: '^[A-Z_]+$', minItems: 1 }, permission: 'PARAM_HOSPI_UPDATE' }),
   def('hospi.cleaning_required', 'BOOL', 'Nettoyage obligatoire du lit après chaque sortie ou transfert', true, { permission: 'PARAM_HOSPI_UPDATE' }),
@@ -122,7 +126,7 @@ export const PARAMETRAGE_PERMISSIONS: { code: string; resource: string; action: 
   { code: 'PARAM_PARAMETRE_READ', resource: 'PARAMETRE', action: 'READ' },
   { code: 'PARAM_PARAMETRE_UPDATE', resource: 'PARAMETRE', action: 'UPDATE' },
   { code: 'PARAM_PARAMETRE_APPROVE', resource: 'PARAMETRE', action: 'APPROVE' },
-  ...['LOCALISATION', 'SECURITE', 'AUDIT', 'SAUVEGARDE', 'PATIENT', 'RDV', 'ADMISSION', 'URGENCES', 'HOSPI', 'FACTURATION', 'NOTIF'].map((r) => ({
+  ...['LOCALISATION', 'SECURITE', 'AUDIT', 'SAUVEGARDE', 'PATIENT', 'RDV', 'ADMISSION', 'URGENCES', 'HOSPI', 'LABO', 'FACTURATION', 'NOTIF'].map((r) => ({
     code: `PARAM_${r}_UPDATE`,
     resource: r,
     action: 'UPDATE',

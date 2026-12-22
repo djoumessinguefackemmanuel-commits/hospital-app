@@ -27,7 +27,12 @@ export function createAuthModule(deps: AuthModuleDeps) {
   const users = new UsersService(deps.repo, deps.uow, deps.events, deps.settings, access);
   const controller = new AuthController(auth, users);
   const createRouter = (middlewares: Middlewares) => createAuthRoutes(controller, middlewares);
-  const userDirectory: UserDirectory = { activeUsersWithPermission: (permission, etablissementId) => deps.repo.listUsersByPermission(etablissementId, permission) };
+  const userDirectory: UserDirectory = { activeUsersWithPermission: (permission, etablissementId) => deps.repo.listUsersByPermission(etablissementId, permission),
+    findActiveUser: async (userId, etablissementId) => {
+      const u = await deps.repo.findUserById(userId);
+      return u && u.etablissementId === etablissementId && u.status === 'ACTIVE' ? { userId: u.id, email: u.email } : null;
+    },
+  };
   return { access, auth, users, userDirectory, createRouter };
 }
 

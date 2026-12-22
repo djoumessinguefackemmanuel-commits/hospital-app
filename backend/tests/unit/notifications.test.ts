@@ -58,7 +58,7 @@ function setup(due: NotificationRecord[] = [], contact: { email?: string; phone?
   const senders: NotificationSender[] = [{ channel: 'EMAIL', send }, { channel: 'SMS', send }];
   const settings = { get: jest.fn(async (c: string) => values[c]) };
   const contacts = { getContact: jest.fn(async () => contact) };
-  const staff = { contactsWithPermission: jest.fn(async () => [{ userId: 'u1', email: 'chef@h.fr', channels: ['EMAIL' as const] }, { userId: 'u2', email: 'dir@h.fr', phone: '+33611111111', channels: ['EMAIL' as const, 'SMS' as const] }, { userId: 'u3', channels: ['SMS' as const] }]) };
+  const staff = { contactsWithPermission: jest.fn(async () => [{ userId: 'u1', email: 'chef@h.fr', channels: ['EMAIL' as const] }, { userId: 'u2', email: 'dir@h.fr', phone: '+33611111111', channels: ['EMAIL' as const, 'SMS' as const] }, { userId: 'u3', channels: ['SMS' as const] }]), contactForUser: jest.fn(async (id: string) => (id === 'doc' ? { userId: 'doc', email: 'doc@h.fr', phone: '+33622222222', channels: ['EMAIL' as const, 'SMS' as const] } : null)) };
   const svc = new NotificationService(repo as unknown as NotificationRepository, settings as never, contacts, staff, senders, createLogger('silent'), () => now);
   return { svc, repo, send, contacts, staff };
 }
@@ -186,5 +186,29 @@ describe('NotificationService — arrivée, appel et alertes', () => {
     const items = repo.createMany.mock.calls[0]![0] as { template: string; dedupeKey: string; payload: Record<string, unknown> }[];
     expect(items.every((i) => i.template === 'urgences.delay_exceeded' && i.payload['immediate'] === true)).toBe(true);
     expect(items.map((i) => i.dedupeKey)).toContain('urg:v1:CARE:EMAIL:chef@h.fr');
+  });
+});
+
+describe('NotificationService — laboratoire', () => {
+  const ev = (type: string) => ({ eventId: 'x', type, occurredAt: '', etablissementId: 'e1', data: { orderId: 'o1', reference: 'LAB-2026-000001', orderedBy: 'doc' } });
+  it('lab.result_ready : prévient le prescripteur sur ses canaux, sans valeur médicale', async () => {
+    const { svc, repo, staff } = setup();
+    await svc.onLabResultReady(ev('lab.result_ready'));
+    expect(staff.contactForUser).toHaveBeenCalledWith('doc', 'e1');
+    const items = repo.createMany.mock.calls[0]![0] as { template: string; dedupeKey: string; payload: { immediate: boolean; reference: string } }[];
+    expect(items.map((i) => i.dedupeKey).sort()).toEqual(['lab:o1:ready:EMAIL:doc@h.fr', 'lab:o1:ready:SMS:+33622222222']);
+    expect(items.every((i) => i.template === 'labo.result_ready' && i.payload.immediate === false)).toBe(true);
+  });
+  it('alert.critical : envoi immédiat (hors plage de silence) au prescripteur', async () => {
+    const { svc, repo } = setup();
+    await svc.onCriticalAlert(ev('alert.critical'));
+    const items = repo.createMany.mock.calls[0]![0] as { template: string; payload: { immediate: boolean } }[];
+    expect(items).toHaveLength(2);
+    expect(items.every((i) => i.template === 'labo.critical' && i.payload.immediate === true)).toBe(true);
+  });
+  it('prescripteur injoignable (compte inactif ou alertes coupées) : rien n\'est créé', async () => {
+    const { svc, repo } = setup();
+    await svc.onCriticalAlert({ ...ev('alert.critical'), data: { orderId: 'o1', reference: 'R', orderedBy: 'inconnu' } });
+    expect(repo.createMany).not.toHaveBeenCalled();
   });
 });

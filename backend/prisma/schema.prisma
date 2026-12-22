@@ -11,7 +11,7 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
-  schemas  = ["auth", "parametrage", "shared", "patients", "consultation", "notifications", "admission", "personnel", "hospitalisation", "urgences"]
+  schemas  = ["auth", "parametrage", "shared", "patients", "consultation", "notifications", "admission", "personnel", "hospitalisation", "urgences", "laboratoire"]
 }
 
 // ───────────────────────────── parametrage ─────────────────────────────
@@ -817,4 +817,143 @@ model VisitCounter {
   @@id([etablissementId, year])
   @@map("visit_counters")
   @@schema("urgences")
+}
+
+enum OrderStatus {
+  ORDERED
+  COLLECTED
+  RECEIVED
+  REJECTED
+  IN_ANALYSIS
+  RESULTED
+  VALIDATED
+
+  @@map("order_status")
+  @@schema("laboratoire")
+}
+
+enum OrderPriority {
+  ROUTINE
+  URGENT
+  STAT
+
+  @@map("order_priority")
+  @@schema("laboratoire")
+}
+
+enum ResultFlag {
+  NORMAL
+  LOW
+  HIGH
+  CRITICAL_LOW
+  CRITICAL_HIGH
+
+  @@map("result_flag")
+  @@schema("laboratoire")
+}
+
+enum RangeSex {
+  M
+  F
+
+  @@map("range_sex")
+  @@schema("laboratoire")
+}
+
+/// Analyse du catalogue (code, nom, unité).
+model Analyte {
+  id              String         @id @default(uuid()) @db.Uuid
+  etablissementId String         @map("etablissement_id") @db.Uuid
+  code            String
+  name            String
+  unit            String
+  active          Boolean        @default(true)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  ranges          AnalyteRange[]
+  items           OrderItem[]
+
+  @@unique([etablissementId, code])
+  @@map("analytes")
+  @@schema("laboratoire")
+}
+
+/// Valeurs de référence par sexe et tranche d'âge (jours).
+model AnalyteRange {
+  id         String    @id @default(uuid()) @db.Uuid
+  analyteId  String    @map("analyte_id") @db.Uuid
+  sex        RangeSex?
+  ageMinDays Int       @default(0) @map("age_min_days")
+  ageMaxDays Int?      @map("age_max_days")
+  low        Float?
+  high       Float?
+  analyte    Analyte   @relation(fields: [analyteId], references: [id], onDelete: Cascade)
+
+  @@index([analyteId])
+  @@map("analyte_ranges")
+  @@schema("laboratoire")
+}
+
+/// Demande d'analyses : un échantillon, plusieurs lignes.
+model LabOrder {
+  id                String        @id @default(uuid()) @db.Uuid
+  etablissementId   String        @map("etablissement_id") @db.Uuid
+  reference         String
+  patientId         String        @map("patient_id") @db.Uuid
+  orderedBy         String        @map("ordered_by") @db.Uuid
+  priority          OrderPriority @default(ROUTINE)
+  status            OrderStatus   @default(ORDERED)
+  clinicalNote      String?       @map("clinical_note")
+  collectionCount   Int           @default(0) @map("collection_count")
+  sampleBarcode     String?       @map("sample_barcode")
+  collectedAt       DateTime?     @map("collected_at") @db.Timestamptz
+  collectedBy       String?       @map("collected_by") @db.Uuid
+  receivedAt        DateTime?     @map("received_at") @db.Timestamptz
+  receivedBy        String?       @map("received_by") @db.Uuid
+  rejectedAt        DateTime?     @map("rejected_at") @db.Timestamptz
+  rejectedBy        String?       @map("rejected_by") @db.Uuid
+  rejectionReason   String?       @map("rejection_reason")
+  validatedAt       DateTime?     @map("validated_at") @db.Timestamptz
+  validatedBy       String?       @map("validated_by") @db.Uuid
+  autoValidated     Boolean       @default(false) @map("auto_validated")
+  criticalAlertedAt DateTime?     @map("critical_alerted_at") @db.Timestamptz
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  items             OrderItem[]
+
+  @@unique([etablissementId, reference])
+  @@unique([etablissementId, sampleBarcode])
+  @@index([etablissementId, status, createdAt])
+  @@index([patientId])
+  @@map("orders")
+  @@schema("laboratoire")
+}
+
+model OrderItem {
+  id          String      @id @default(uuid()) @db.Uuid
+  orderId     String      @map("order_id") @db.Uuid
+  analyteId   String      @map("analyte_id") @db.Uuid
+  analyteCode String      @map("analyte_code")
+  analyteName String      @map("analyte_name")
+  unit        String
+  value       Float?
+  flag        ResultFlag?
+  comment     String?
+  enteredBy   String?     @map("entered_by") @db.Uuid
+  enteredAt   DateTime?   @map("entered_at") @db.Timestamptz
+  order       LabOrder    @relation(fields: [orderId], references: [id])
+  analyte     Analyte     @relation(fields: [analyteId], references: [id])
+
+  @@unique([orderId, analyteId])
+  @@map("order_items")
+  @@schema("laboratoire")
+}
+
+model OrderCounter {
+  etablissementId String @map("etablissement_id") @db.Uuid
+  year            Int
+  last            Int    @default(0)
+
+  @@id([etablissementId, year])
+  @@map("order_counters")
+  @@schema("laboratoire")
 }

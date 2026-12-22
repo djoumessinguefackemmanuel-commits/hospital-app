@@ -29,6 +29,8 @@ export function createNotificationsModule(deps: NotificationsModuleDeps) {
   deps.bus.subscribe(EventTypes.PATIENT_CALLED, (e) => service.onPatientCalled(e));
   deps.bus.subscribe(EventTypes.ADMISSION_WAIT_EXCEEDED, (e) => service.onWaitExceeded(e));
   deps.bus.subscribe(EventTypes.EMERGENCY_DELAY_EXCEEDED, (e) => service.onEmergencyDelayExceeded(e));
+  deps.bus.subscribe(EventTypes.LAB_RESULT_READY, (e) => service.onLabResultReady(e));
+  deps.bus.subscribe(EventTypes.ALERT_CRITICAL, (e) => service.onCriticalAlert(e));
   const controller = new NotificationController(service);
   return { service, createRouter: (m: Middlewares) => createNotificationRoutes(controller, m) };
 }

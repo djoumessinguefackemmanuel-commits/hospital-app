@@ -63,6 +63,9 @@ export const EventTypes = {
   EMERGENCY_DELAY_EXCEEDED: 'emergency.delay_exceeded',
   EMERGENCY_CLOSED: 'emergency.closed',
   STAY_MERGE_CONFLICT: 'stay.merge_conflict',
+  LAB_SAMPLE_COLLECTED: 'lab.sample.collected',
+  LAB_RESULT_READY: 'lab.result.ready',
+  ALERT_CRITICAL: 'alert.critical',
 } as const;
 
 // ── Paramétrage ───────────────────────────────────────────────────────────────
@@ -124,6 +127,11 @@ export interface PatientDirectory {
   isAccessible(patientId: string, actor: { etablissementId: string; permissions: string[] }): Promise<boolean>;
 }
 
+/** Données démographiques utiles à l'interprétation clinique (valeurs de référence) : implémenté par le module patients. */
+export interface PatientDemographics {
+  get(patientId: string, etablissementId: string): Promise<{ birthDate: Date; sex: 'M' | 'F' | 'OTHER' | 'UNKNOWN' } | null>;
+}
+
 // ── Contact patient ───────────────────────────────────────────────────────────
 
 export interface PatientContact {
@@ -164,11 +172,14 @@ export interface StaffContact {
 /** Agents à prévenir pour une permission donnée : assemblé par app.ts à partir d'auth et de personnel. */
 export interface StaffDirectory {
   contactsWithPermission(permission: string, etablissementId: string): Promise<StaffContact[]>;
+  /** Contact d'un agent précis (ex. le prescripteur d'une analyse) ; null si le compte est inactif ou les alertes coupées. */
+  contactForUser(userId: string, etablissementId: string): Promise<StaffContact | null>;
 }
 
 /** Utilisateurs actifs détenant une permission (et leur e-mail de compte) : implémenté par le module auth. */
 export interface UserDirectory {
   activeUsersWithPermission(permission: string, etablissementId: string): Promise<{ userId: string; email: string }[]>;
+  findActiveUser(userId: string, etablissementId: string): Promise<{ userId: string; email: string } | null>;
 }
 
 export interface StaffProfileView {

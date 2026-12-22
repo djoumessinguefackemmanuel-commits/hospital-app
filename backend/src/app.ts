@@ -19,6 +19,8 @@ import { createNotificationsModule, PrismaNotificationRepository, type Notificat
 import type { NotificationRepository } from './modules/notifications/repositories/notification.repository';
 import { createPatientModule, PrismaPatientRepository } from './modules/patients';
 import type { PatientRepository } from './modules/patients/repositories/patient.repository';
+import { createLaboratoireModule, PrismaLaboratoireRepository } from './modules/laboratoire';
+import type { LaboratoireRepository } from './modules/laboratoire/repositories/laboratoire.repository';
 import { createUrgencesModule, PrismaUrgencesRepository } from './modules/urgences';
 import type { UrgencesRepository } from './modules/urgences/repositories/urgences.repository';
 import { createHospitalisationModule, PrismaHospitalisationRepository } from './modules/hospitalisation';
@@ -47,12 +49,13 @@ export interface AppDeps {
   personnelRepo: PersonnelRepository;
   hospitalisationRepo: HospitalisationRepository;
   urgencesRepo: UrgencesRepository;
+  laboratoireRepo: LaboratoireRepository;
   /** Canaux d'envoi réels ; par défaut un canal « journal » qui n'envoie rien. */
   senders?: NotificationSender[];
 }
 
 export function prismaRepositories(prisma: PrismaClient) {
-  return { authRepo: new PrismaAuthRepository(prisma), parametrageRepo: new PrismaParametrageRepository(prisma), patientRepo: new PrismaPatientRepository(prisma), consultationRepo: new PrismaConsultationRepository(prisma), notificationRepo: new PrismaNotificationRepository(prisma), admissionRepo: new PrismaAdmissionRepository(prisma), personnelRepo: new PrismaPersonnelRepository(prisma), hospitalisationRepo: new PrismaHospitalisationRepository(prisma), urgencesRepo: new PrismaUrgencesRepository(prisma) };
+  return { authRepo: new PrismaAuthRepository(prisma), parametrageRepo: new PrismaParametrageRepository(prisma), patientRepo: new PrismaPatientRepository(prisma), consultationRepo: new PrismaConsultationRepository(prisma), notificationRepo: new PrismaNotificationRepository(prisma), admissionRepo: new PrismaAdmissionRepository(prisma), personnelRepo: new PrismaPersonnelRepository(prisma), hospitalisationRepo: new PrismaHospitalisationRepository(prisma), urgencesRepo: new PrismaUrgencesRepository(prisma), laboratoireRepo: new PrismaLaboratoireRepository(prisma) };
 }
 
 /**
@@ -141,6 +144,13 @@ export function buildContainer(deps: AppDeps) {
         return [{ userId: u.userId, email: p.alertEmail ?? u.email, phone: p.phone, channels: p.channels }];
       });
     },
+    contactForUser: async (userId, etablissementId) => {
+      const u = await auth.userDirectory.findActiveUser(userId, etablissementId);
+      if (!u) return null;
+      const [p] = await personnel.service.profilesFor([userId], etablissementId);
+      if (!p) return { userId, email: u.email, channels: ['EMAIL'] };
+      return p.alertsEnabled ? { userId, email: p.alertEmail ?? u.email, phone: p.phone, channels: p.channels } : null;
+    },
   };
   const notifications = createNotificationsModule({
     repo: deps.notificationRepo,
@@ -171,6 +181,21 @@ export function buildContainer(deps: AppDeps) {
 
   const urgences = createUrgencesModule({ repo: deps.urgencesRepo, uow: deps.uow, events: deps.bus, bus: deps.bus, patients: patientDirectory, settings: parametrage.service });
 
+  const laboratoire = createLaboratoireModule({
+    repo: deps.laboratoireRepo,
+    uow: deps.uow,
+    events: deps.bus,
+    bus: deps.bus,
+    patients: patientDirectory,
+    demographics: {
+      get: async (patientId, etablissementId) => {
+        const p = await deps.patientRepo.findById(patientId);
+        return p && p.etablissementId === etablissementId ? { birthDate: p.birthDate, sex: p.sex } : null;
+      },
+    },
+    settings: parametrage.service,
+  });
+
   const middlewares = createMiddlewares({
     jwt,
     access: auth.access,
@@ -193,6 +218,7 @@ export function buildContainer(deps: AppDeps) {
   app.use('/api/v1/consultation', consultation.createRouter(middlewares));
   app.use('/api/v1/notifications', notifications.createRouter(middlewares));
   app.use('/api/v1/urgences', urgences.createRouter(middlewares));
+  app.use('/api/v1/laboratoire', laboratoire.createRouter(middlewares));
   app.use('/api/v1/hospitalisation', hospitalisation.createRouter(middlewares));
   app.use('/api/v1/personnel', personnel.createRouter(middlewares));
   app.use('/api/v1/parametrage', parametrage.createRouter(middlewares));

@@ -131,6 +131,35 @@ export class NotificationService {
     });
   }
 
+  /** Prévient un agent précis (ex. le prescripteur), une fois par canal et sujet. */
+  private async alertUser(etablissementId: string, userId: string, template: string, subjectType: string, subjectId: string, keyPrefix: string, payload: Record<string, unknown>, immediate: boolean): Promise<void> {
+    const c = await this.staff.contactForUser(userId, etablissementId);
+    if (!c) return;
+    const enabled = await this.channels(etablissementId);
+    const now = this.clock();
+    const items: NewNotification[] = [];
+    for (const channel of c.channels.filter((ch) => enabled.includes(ch))) {
+      const recipient = channel === 'EMAIL' ? c.email : c.phone;
+      if (!recipient) continue;
+      items.push({ etablissementId, recipient, channel, template, subjectType, subjectId, payload: { ...payload, immediate }, dedupeKey: `${keyPrefix}:${channel}:${recipient}`, scheduledFor: now });
+    }
+    await this.repo.createMany(items);
+  }
+
+  /** `lab.result_ready` : résultats validés, le prescripteur est prévenu (aucune valeur dans le message). */
+  async onLabResultReady(event: DomainEvent): Promise<void> {
+    if (!event.etablissementId) return;
+    const d = event.data as { orderId: string; reference: string; orderedBy: string };
+    await this.alertUser(event.etablissementId, d.orderedBy, 'labo.result_ready', 'LAB_ORDER', d.orderId, `lab:${d.orderId}:ready`, { reference: d.reference }, false);
+  }
+
+  /** `alert.critical` : valeur critique, le prescripteur est prévenu tout de suite, même la nuit. */
+  async onCriticalAlert(event: DomainEvent): Promise<void> {
+    if (!event.etablissementId) return;
+    const d = event.data as { orderId: string; reference: string; orderedBy: string };
+    await this.alertUser(event.etablissementId, d.orderedBy, 'labo.critical', 'LAB_ORDER', d.orderId, `lab:${d.orderId}:critical`, { reference: d.reference }, true);
+  }
+
   /** Envoie les notifications dues : silence nocturne, contact introuvable, réessais avec temporisation. */
   async dispatchDue(now = this.clock(), batch = 50): Promise<number> {
     const due = await this.repo.claimDue(batch, now);

@@ -25,6 +25,8 @@ export function renderTemplate(template: string, channel: Channel, payload: Reco
       subject: 'Urgences : délai dépassé',
       body: `Passage ${String(payload['reference'] ?? '')} : ${payload['kind'] === 'TRIAGE' ? 'attente de triage' : `attente du médecin (niveau ${String(payload['level'] ?? '?')})`} de ${String(payload['waitingMinutes'] ?? '?')} min pour une cible de ${String(payload['targetMin'] ?? '?')} min.`,
     },
+    'labo.result_ready': { subject: 'Résultats de laboratoire disponibles', body: `Les résultats de la demande ${String(payload['reference'] ?? '')} sont validés et consultables dans le dossier.` },
+    'labo.critical': { subject: 'Résultat critique à traiter', body: `Résultat critique sur la demande ${String(payload['reference'] ?? '')} : contactez le laboratoire sans attendre.` },
     'rdv.cancelled': { subject: 'Annulation de votre rendez-vous', body: `Votre rendez-vous prévu ${date} a été annulé. Contactez-nous pour en fixer un nouveau.` },
   };
   const t = text[template];

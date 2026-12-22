@@ -56,6 +56,8 @@ maybe('Notifications (PostgreSQL réel)', () => {
   }
 
   beforeAll(async () => {
+    // Isolation : les envois en attente laissés par d'autres suites (même base) ne doivent pas être expédiés par celle-ci.
+    await prisma.notification.updateMany({ where: { status: 'PENDING' }, data: { status: 'CANCELLED' } });
     doctorId = (await account('ntfdoc', ['CONSULT_RDV_PRACTITIONER'])).id;
     const chief = (await account('ntfchief', ['CONSULT_AGENDA_UPDATE'])).token;
     desk = (await account('ntfdesk', ['CONSULT_RDV_READ', 'CONSULT_RDV_CREATE', 'CONSULT_RDV_CANCEL', 'PATIENT_DOSSIER_CREATE', 'PATIENT_DOSSIER_READ'])).token;
