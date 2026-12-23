@@ -29,6 +29,10 @@ export function renderTemplate(template: string, channel: Channel, payload: Reco
     'labo.critical': { subject: 'Résultat critique à traiter', body: `Résultat critique sur la demande ${String(payload['reference'] ?? '')} : contactez le laboratoire sans attendre.` },
     'labo.corrected': { subject: 'Compte rendu de laboratoire corrigé', body: `Le compte rendu de la demande ${String(payload['reference'] ?? '')} a été corrigé : consultez la nouvelle version dans le dossier.` },
     'labo.critical_unack': { subject: 'Résultat critique non pris en compte', body: `Demande ${String(payload['reference'] ?? '')} : résultat critique sans accusé de réception depuis ${String(payload['waitingMinutes'] ?? '?')} min. Joignez le prescripteur.` },
+    'pharma.to_validate': { subject: 'Ordonnance à valider', body: `Une nouvelle ordonnance (${String(payload['reference'] ?? '')}) attend la validation pharmaceutique.` },
+    'pharma.rejected': { subject: 'Ordonnance refusée par la pharmacie', body: `L'ordonnance ${String(payload['reference'] ?? '')} a été refusée : consultez le motif dans le dossier.` },
+    'pharma.countersign': { subject: 'Contre-signature requise', body: `Une dispensation de stupéfiant (ordonnance ${String(payload['reference'] ?? '')}) attend une contre-signature.` },
+    'pharma.stock_low': { subject: 'Stock bas', body: `Stock bas : ${String(payload['name'] ?? '')} (${String(payload['total'] ?? '?')} restant, seuil ${String(payload['minStock'] ?? '?')}).` },
     'rdv.cancelled': { subject: 'Annulation de votre rendez-vous', body: `Votre rendez-vous prévu ${date} a été annulé. Contactez-nous pour en fixer un nouveau.` },
   };
   const t = text[template];

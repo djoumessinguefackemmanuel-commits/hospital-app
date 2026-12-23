@@ -66,6 +66,12 @@ export const EventTypes = {
   LAB_SAMPLE_COLLECTED: 'lab.sample.collected',
   LAB_RESULT_READY: 'lab.result.ready',
   ALERT_CRITICAL: 'alert.critical',
+  PRESCRIPTION_CREATED: 'prescription.created',
+  PRESCRIPTION_VALIDATED: 'prescription.validated',
+  PRESCRIPTION_REJECTED: 'prescription.rejected',
+  PHARMACIE_DISPENSED: 'pharmacie.dispensed',
+  PHARMACIE_COUNTERSIGN_REQUESTED: 'pharmacie.countersign_requested',
+  STOCK_LOW: 'stock.low',
   ALERT_CRITICAL_UNACKNOWLEDGED: 'alert.critical_unacknowledged',
   LAB_RESULT_CORRECTED: 'lab.result.corrected',
 } as const;

@@ -174,6 +174,31 @@ export class NotificationService {
     await this.alertStaff(event.etablissementId, 'LABO_ALERT_RECEIVE', 'labo.critical_unack', 'LAB_ORDER', d.orderId, `lab:${d.orderId}:unack`, { reference: d.reference, waitingMinutes: d.waitingMinutes });
   }
 
+  /** `prescription.created` : les pharmaciens sont prévenus (aucune donnée médicale, la référence seulement). */
+  async onPrescriptionCreated(event: DomainEvent): Promise<void> {
+    if (!event.etablissementId) return;
+    const d = event.data as { prescriptionId: string; reference: string };
+    await this.alertStaff(event.etablissementId, 'PHARMACIE_PRESCRIPTION_VALIDATE', 'pharma.to_validate', 'PRESCRIPTION', d.prescriptionId, `rx:${d.prescriptionId}:created`, { reference: d.reference });
+  }
+  /** `prescription.rejected` : le prescripteur est prévenu. */
+  async onPrescriptionRejected(event: DomainEvent): Promise<void> {
+    if (!event.etablissementId) return;
+    const d = event.data as { prescriptionId: string; reference: string; prescriberId: string };
+    await this.alertUser(event.etablissementId, d.prescriberId, 'pharma.rejected', 'PRESCRIPTION', d.prescriptionId, `rx:${d.prescriptionId}:rejected`, { reference: d.reference }, false);
+  }
+  /** `pharmacie.countersign_requested` : un second pharmacien doit contre-signer. */
+  async onCountersignRequested(event: DomainEvent): Promise<void> {
+    if (!event.etablissementId) return;
+    const d = event.data as { dispensationId: string; reference: string };
+    await this.alertStaff(event.etablissementId, 'PHARMACIE_DISPENSATION_COUNTERSIGN', 'pharma.countersign', 'DISPENSATION', d.dispensationId, `disp:${d.dispensationId}:countersign`, { reference: d.reference });
+  }
+  /** `stock.low` : seuil franchi, une alerte par franchissement. */
+  async onStockLow(event: DomainEvent): Promise<void> {
+    if (!event.etablissementId) return;
+    const d = event.data as { medicamentId: string; name: string; total: number; minStock: number };
+    await this.alertStaff(event.etablissementId, 'PHARMACIE_ALERT_RECEIVE', 'pharma.stock_low', 'MEDICAMENT', d.medicamentId, `stock:${d.medicamentId}:low:${event.eventId}`, { name: d.name, total: d.total, minStock: d.minStock });
+  }
+
   /** Envoie les notifications dues : silence nocturne, contact introuvable, réessais avec temporisation. */
   async dispatchDue(now = this.clock(), batch = 50): Promise<number> {
     const due = await this.repo.claimDue(batch, now);

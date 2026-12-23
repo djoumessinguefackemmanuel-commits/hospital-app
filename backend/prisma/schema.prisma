@@ -4,30 +4,30 @@
 // (Role, Permission, AuditLog, OutboxEvent).
 
 generator client {
-  provider        = "prisma-client-js"
-  engineType      = "client"
+  provider   = "prisma-client-js"
+  engineType = "client"
 }
 
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
-  schemas  = ["auth", "parametrage", "shared", "patients", "consultation", "notifications", "admission", "personnel", "hospitalisation", "urgences", "laboratoire"]
+  schemas  = ["auth", "parametrage", "shared", "patients", "consultation", "notifications", "admission", "personnel", "hospitalisation", "urgences", "laboratoire", "pharmacie"]
 }
 
 // ───────────────────────────── parametrage ─────────────────────────────
 
 model Etablissement {
-  id         String   @id @default(uuid()) @db.Uuid
-  code       String   @unique
-  name       String
-  timezone   String   @default("UTC")
-  active     Boolean  @default(true)
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz
-  createdBy  String?  @map("created_by") @db.Uuid
-  updatedBy  String?  @map("updated_by") @db.Uuid
-  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz
-  deletedBy  String?  @map("deleted_by") @db.Uuid
+  id        String    @id @default(uuid()) @db.Uuid
+  code      String    @unique
+  name      String
+  timezone  String    @default("UTC")
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  createdBy String?   @map("created_by") @db.Uuid
+  updatedBy String?   @map("updated_by") @db.Uuid
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz
+  deletedBy String?   @map("deleted_by") @db.Uuid
 
   users User[]
 
@@ -149,15 +149,15 @@ model ParametreChangelog {
 // ───────────────────────────── shared ─────────────────────────────
 
 model Role {
-  id          String   @id @default(uuid()) @db.Uuid
-  code        String   @unique
-  label       String
-  system      Boolean  @default(false)
-  active      Boolean  @default(true)
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
-  createdBy   String?  @map("created_by") @db.Uuid
-  updatedBy   String?  @map("updated_by") @db.Uuid
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique
+  label     String
+  system    Boolean  @default(false)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  createdBy String?  @map("created_by") @db.Uuid
+  updatedBy String?  @map("updated_by") @db.Uuid
 
   permissions RolePermission[]
   users       UserRole[]
@@ -198,23 +198,23 @@ model RolePermission {
 /// Journal d'audit inaltérable : append-only, chaîné par hachage.
 /// Le rôle SQL de l'application n'a pas le droit UPDATE/DELETE (voir la migration).
 model AuditLog {
-  id             String   @id @default(uuid()) @db.Uuid
+  id              String   @id @default(uuid()) @db.Uuid
   /// Ordre d'insertion : base de la chaîne de hachage (le serveur d'horloge peut varier d'un réplica à l'autre).
-  seq            BigInt   @unique @default(autoincrement())
-  etablissementId String? @map("etablissement_id") @db.Uuid
-  userId         String?  @map("user_id") @db.Uuid
-  action         String
-  resource       String
-  resourceId     String?  @map("resource_id")
-  patientId      String?  @map("patient_id") @db.Uuid
-  result         String // SUCCESS | DENIED | FAILURE
-  ip             String?
-  userAgent      String?  @map("user_agent")
-  correlationId  String?  @map("correlation_id")
-  details        Json?
-  prevHash       String?  @map("prev_hash")
-  hash           String
-  occurredAt     DateTime @default(now()) @map("occurred_at") @db.Timestamptz
+  seq             BigInt   @unique @default(autoincrement())
+  etablissementId String?  @map("etablissement_id") @db.Uuid
+  userId          String?  @map("user_id") @db.Uuid
+  action          String
+  resource        String
+  resourceId      String?  @map("resource_id")
+  patientId       String?  @map("patient_id") @db.Uuid
+  result          String // SUCCESS | DENIED | FAILURE
+  ip              String?
+  userAgent       String?  @map("user_agent")
+  correlationId   String?  @map("correlation_id")
+  details         Json?
+  prevHash        String?  @map("prev_hash")
+  hash            String
+  occurredAt      DateTime @default(now()) @map("occurred_at") @db.Timestamptz
 
   @@index([patientId, occurredAt])
   @@index([userId, occurredAt])
@@ -285,7 +285,7 @@ model User {
   deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz
   deletedBy         String?    @map("deleted_by") @db.Uuid
 
-  etablissement Etablissement @relation(fields: [etablissementId], references: [id])
+  etablissement Etablissement  @relation(fields: [etablissementId], references: [id])
   roles         UserRole[]
   refreshTokens RefreshToken[]
 
@@ -680,26 +680,26 @@ model Bed {
 }
 
 model Stay {
-  id              String     @id @default(uuid()) @db.Uuid
-  etablissementId String     @map("etablissement_id") @db.Uuid
+  id              String        @id @default(uuid()) @db.Uuid
+  etablissementId String        @map("etablissement_id") @db.Uuid
   /// Référence lisible (ex. HOSP-2026-000007)
   reference       String
-  patientId       String     @map("patient_id") @db.Uuid
-  admissionId     String     @unique @map("admission_id") @db.Uuid
-  priority        String     @default("NORMAL")
-  status          StayStatus @default(PENDING_BED)
-  bedId           String?    @map("bed_id") @db.Uuid
-  requestedAt     DateTime   @default(now()) @map("requested_at") @db.Timestamptz
-  admittedAt      DateTime?  @map("admitted_at") @db.Timestamptz
-  dischargedAt    DateTime?  @map("discharged_at") @db.Timestamptz
-  dischargeReason String?    @map("discharge_reason")
-  dischargeNote   String?    @map("discharge_note")
-  dischargedBy    String?    @map("discharged_by") @db.Uuid
-  cancelReason    String?    @map("cancel_reason")
-  cancelledAt     DateTime?  @map("cancelled_at") @db.Timestamptz
-  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz
-  bed             Bed?       @relation(fields: [bedId], references: [id])
+  patientId       String        @map("patient_id") @db.Uuid
+  admissionId     String        @unique @map("admission_id") @db.Uuid
+  priority        String        @default("NORMAL")
+  status          StayStatus    @default(PENDING_BED)
+  bedId           String?       @map("bed_id") @db.Uuid
+  requestedAt     DateTime      @default(now()) @map("requested_at") @db.Timestamptz
+  admittedAt      DateTime?     @map("admitted_at") @db.Timestamptz
+  dischargedAt    DateTime?     @map("discharged_at") @db.Timestamptz
+  dischargeReason String?       @map("discharge_reason")
+  dischargeNote   String?       @map("discharge_note")
+  dischargedBy    String?       @map("discharged_by") @db.Uuid
+  cancelReason    String?       @map("cancel_reason")
+  cancelledAt     DateTime?     @map("cancelled_at") @db.Timestamptz
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  bed             Bed?          @relation(fields: [bedId], references: [id])
   movements       BedMovement[]
 
   @@unique([etablissementId, reference])
@@ -896,41 +896,41 @@ model AnalyteRange {
 
 /// Demande d'analyses : un échantillon, plusieurs lignes.
 model LabOrder {
-  id                String        @id @default(uuid()) @db.Uuid
-  etablissementId   String        @map("etablissement_id") @db.Uuid
-  reference         String
-  patientId         String        @map("patient_id") @db.Uuid
-  orderedBy         String        @map("ordered_by") @db.Uuid
-  priority          OrderPriority @default(ROUTINE)
-  status            OrderStatus   @default(ORDERED)
-  clinicalNote      String?       @map("clinical_note")
-  collectionCount   Int           @default(0) @map("collection_count")
-  sampleBarcode     String?       @map("sample_barcode")
-  collectedAt       DateTime?     @map("collected_at") @db.Timestamptz
-  collectedBy       String?       @map("collected_by") @db.Uuid
-  receivedAt        DateTime?     @map("received_at") @db.Timestamptz
-  receivedBy        String?       @map("received_by") @db.Uuid
-  rejectedAt        DateTime?     @map("rejected_at") @db.Timestamptz
-  rejectedBy        String?       @map("rejected_by") @db.Uuid
-  rejectionReason   String?       @map("rejection_reason")
-  validatedAt       DateTime?     @map("validated_at") @db.Timestamptz
-  validatedBy       String?       @map("validated_by") @db.Uuid
-  autoValidated     Boolean       @default(false) @map("auto_validated")
-  criticalAlertedAt DateTime?     @map("critical_alerted_at") @db.Timestamptz
-  criticalAckAt     DateTime?     @map("critical_ack_at") @db.Timestamptz
-  criticalAckBy     String?       @map("critical_ack_by") @db.Uuid
-  criticalEscalatedAt DateTime?   @map("critical_escalated_at") @db.Timestamptz
-  correctedAt       DateTime?     @map("corrected_at") @db.Timestamptz
-  cancelledAt       DateTime?     @map("cancelled_at") @db.Timestamptz
-  cancelledBy       String?       @map("cancelled_by") @db.Uuid
-  cancelReason      String?       @map("cancel_reason")
+  id                  String             @id @default(uuid()) @db.Uuid
+  etablissementId     String             @map("etablissement_id") @db.Uuid
+  reference           String
+  patientId           String             @map("patient_id") @db.Uuid
+  orderedBy           String             @map("ordered_by") @db.Uuid
+  priority            OrderPriority      @default(ROUTINE)
+  status              OrderStatus        @default(ORDERED)
+  clinicalNote        String?            @map("clinical_note")
+  collectionCount     Int                @default(0) @map("collection_count")
+  sampleBarcode       String?            @map("sample_barcode")
+  collectedAt         DateTime?          @map("collected_at") @db.Timestamptz
+  collectedBy         String?            @map("collected_by") @db.Uuid
+  receivedAt          DateTime?          @map("received_at") @db.Timestamptz
+  receivedBy          String?            @map("received_by") @db.Uuid
+  rejectedAt          DateTime?          @map("rejected_at") @db.Timestamptz
+  rejectedBy          String?            @map("rejected_by") @db.Uuid
+  rejectionReason     String?            @map("rejection_reason")
+  validatedAt         DateTime?          @map("validated_at") @db.Timestamptz
+  validatedBy         String?            @map("validated_by") @db.Uuid
+  autoValidated       Boolean            @default(false) @map("auto_validated")
+  criticalAlertedAt   DateTime?          @map("critical_alerted_at") @db.Timestamptz
+  criticalAckAt       DateTime?          @map("critical_ack_at") @db.Timestamptz
+  criticalAckBy       String?            @map("critical_ack_by") @db.Uuid
+  criticalEscalatedAt DateTime?          @map("critical_escalated_at") @db.Timestamptz
+  correctedAt         DateTime?          @map("corrected_at") @db.Timestamptz
+  cancelledAt         DateTime?          @map("cancelled_at") @db.Timestamptz
+  cancelledBy         String?            @map("cancelled_by") @db.Uuid
+  cancelReason        String?            @map("cancel_reason")
   /// Contexte de soins : CONSULTATION | STAY | EMERGENCY
-  sourceType        String?       @map("source_type")
-  sourceId          String?       @map("source_id") @db.Uuid
-  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz
-  items             OrderItem[]
-  corrections       ResultCorrection[]
+  sourceType          String?            @map("source_type")
+  sourceId            String?            @map("source_id") @db.Uuid
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  items               OrderItem[]
+  corrections         ResultCorrection[]
 
   @@unique([etablissementId, reference])
   @@unique([etablissementId, sampleBarcode])
@@ -943,19 +943,19 @@ model LabOrder {
 }
 
 model OrderItem {
-  id          String      @id @default(uuid()) @db.Uuid
-  orderId     String      @map("order_id") @db.Uuid
-  analyteId   String      @map("analyte_id") @db.Uuid
-  analyteCode String      @map("analyte_code")
-  analyteName String      @map("analyte_name")
+  id          String             @id @default(uuid()) @db.Uuid
+  orderId     String             @map("order_id") @db.Uuid
+  analyteId   String             @map("analyte_id") @db.Uuid
+  analyteCode String             @map("analyte_code")
+  analyteName String             @map("analyte_name")
   unit        String
   value       Float?
   flag        ResultFlag?
   comment     String?
-  enteredBy   String?     @map("entered_by") @db.Uuid
-  enteredAt   DateTime?   @map("entered_at") @db.Timestamptz
-  order       LabOrder    @relation(fields: [orderId], references: [id])
-  analyte     Analyte     @relation(fields: [analyteId], references: [id])
+  enteredBy   String?            @map("entered_by") @db.Uuid
+  enteredAt   DateTime?          @map("entered_at") @db.Timestamptz
+  order       LabOrder           @relation(fields: [orderId], references: [id])
+  analyte     Analyte            @relation(fields: [analyteId], references: [id])
   corrections ResultCorrection[]
 
   @@unique([orderId, analyteId])
@@ -992,4 +992,208 @@ model ResultCorrection {
   @@index([orderId, at])
   @@map("result_corrections")
   @@schema("laboratoire")
+}
+
+enum PrescriptionStatus {
+  PRESCRIBED
+  VALIDATED
+  REJECTED
+  PARTIALLY_DISPENSED
+  DISPENSED
+  CANCELLED
+
+  @@map("prescription_status")
+  @@schema("pharmacie")
+}
+
+enum InteractionLevel {
+  CONTRAINDICATION
+  NOT_RECOMMENDED
+  PRECAUTION
+
+  @@map("interaction_level")
+  @@schema("pharmacie")
+}
+
+enum DispensationStatus {
+  AWAITING_COUNTERSIGN
+  DONE
+
+  @@map("dispensation_status")
+  @@schema("pharmacie")
+}
+
+enum MovementDirection {
+  IN
+  OUT
+
+  @@map("movement_direction")
+  @@schema("pharmacie")
+}
+
+model Medicament {
+  id              String             @id @default(uuid()) @db.Uuid
+  etablissementId String             @map("etablissement_id") @db.Uuid
+  code            String
+  name            String
+  form            String
+  strength        String?
+  unit            String
+  narcotic        Boolean            @default(false)
+  minStock        Int                @default(0) @map("min_stock")
+  active          Boolean            @default(true)
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  lots            StockLot[]
+  lines           PrescriptionLine[]
+  interactionsA   Interaction[]      @relation("InteractionA")
+  interactionsB   Interaction[]      @relation("InteractionB")
+
+  @@unique([etablissementId, code])
+  @@map("medicaments")
+  @@schema("pharmacie")
+}
+
+model Interaction {
+  id            String           @id @default(uuid()) @db.Uuid
+  medicamentAId String           @map("medicament_a_id") @db.Uuid
+  medicamentBId String           @map("medicament_b_id") @db.Uuid
+  level         InteractionLevel
+  note          String?
+  a             Medicament       @relation("InteractionA", fields: [medicamentAId], references: [id], onDelete: Cascade)
+  b             Medicament       @relation("InteractionB", fields: [medicamentBId], references: [id], onDelete: Cascade)
+
+  @@unique([medicamentAId, medicamentBId])
+  @@map("interactions")
+  @@schema("pharmacie")
+}
+
+model StockLot {
+  id           String             @id @default(uuid()) @db.Uuid
+  medicamentId String             @map("medicament_id") @db.Uuid
+  lotNumber    String             @map("lot_number")
+  expiryDate   DateTime           @map("expiry_date") @db.Date
+  quantity     Int                @default(0)
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  medicament   Medicament         @relation(fields: [medicamentId], references: [id])
+  movements    StockMovement[]
+  items        DispensationItem[]
+
+  @@unique([medicamentId, lotNumber])
+  @@index([medicamentId, expiryDate])
+  @@map("stock_lots")
+  @@schema("pharmacie")
+}
+
+model StockMovement {
+  id        String            @id @default(uuid()) @db.Uuid
+  lotId     String            @map("lot_id") @db.Uuid
+  direction MovementDirection
+  quantity  Int
+  reason    String
+  reference String?
+  byUserId  String            @map("by_user_id") @db.Uuid
+  at        DateTime          @default(now()) @db.Timestamptz
+  lot       StockLot          @relation(fields: [lotId], references: [id])
+
+  @@index([lotId, at])
+  @@map("stock_movements")
+  @@schema("pharmacie")
+}
+
+model Prescription {
+  id              String             @id @default(uuid()) @db.Uuid
+  etablissementId String             @map("etablissement_id") @db.Uuid
+  reference       String
+  patientId       String             @map("patient_id") @db.Uuid
+  prescriberId    String             @map("prescriber_id") @db.Uuid
+  status          PrescriptionStatus @default(PRESCRIBED)
+  sourceType      String?            @map("source_type")
+  sourceId        String?            @map("source_id") @db.Uuid
+  note            String?
+  validatedBy     String?            @map("validated_by") @db.Uuid
+  validatedAt     DateTime?          @map("validated_at") @db.Timestamptz
+  warnings        Json?
+  rejectedBy      String?            @map("rejected_by") @db.Uuid
+  rejectedAt      DateTime?          @map("rejected_at") @db.Timestamptz
+  rejectReason    String?            @map("reject_reason")
+  cancelledBy     String?            @map("cancelled_by") @db.Uuid
+  cancelledAt     DateTime?          @map("cancelled_at") @db.Timestamptz
+  cancelReason    String?            @map("cancel_reason")
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  lines           PrescriptionLine[]
+  dispensations   Dispensation[]
+
+  @@unique([etablissementId, reference])
+  @@index([patientId, status])
+  @@index([etablissementId, status, createdAt])
+  @@map("prescriptions")
+  @@schema("pharmacie")
+}
+
+model PrescriptionLine {
+  id                 String             @id @default(uuid()) @db.Uuid
+  prescriptionId     String             @map("prescription_id") @db.Uuid
+  medicamentId       String             @map("medicament_id") @db.Uuid
+  medicamentName     String             @map("medicament_name")
+  unit               String
+  narcotic           Boolean
+  dosage             String
+  durationDays       Int?               @map("duration_days")
+  instructions       String?
+  quantityPrescribed Int                @map("quantity_prescribed")
+  quantityDispensed  Int                @default(0) @map("quantity_dispensed")
+  prescription       Prescription       @relation(fields: [prescriptionId], references: [id])
+  medicament         Medicament         @relation(fields: [medicamentId], references: [id])
+  items              DispensationItem[]
+
+  @@unique([prescriptionId, medicamentId])
+  @@map("prescription_lines")
+  @@schema("pharmacie")
+}
+
+model Dispensation {
+  id              String             @id @default(uuid()) @db.Uuid
+  etablissementId String             @map("etablissement_id") @db.Uuid
+  prescriptionId  String             @map("prescription_id") @db.Uuid
+  idempotencyKey  String             @map("idempotency_key")
+  status          DispensationStatus
+  requested       Json
+  dispensedBy     String             @map("dispensed_by") @db.Uuid
+  countersignedBy String?            @map("countersigned_by") @db.Uuid
+  countersignedAt DateTime?          @map("countersigned_at") @db.Timestamptz
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  doneAt          DateTime?          @map("done_at") @db.Timestamptz
+  prescription    Prescription       @relation(fields: [prescriptionId], references: [id])
+  items           DispensationItem[]
+
+  @@unique([etablissementId, idempotencyKey])
+  @@index([prescriptionId])
+  @@map("dispensations")
+  @@schema("pharmacie")
+}
+
+model DispensationItem {
+  id             String           @id @default(uuid()) @db.Uuid
+  dispensationId String           @map("dispensation_id") @db.Uuid
+  lineId         String           @map("line_id") @db.Uuid
+  lotId          String           @map("lot_id") @db.Uuid
+  quantity       Int
+  dispensation   Dispensation     @relation(fields: [dispensationId], references: [id])
+  line           PrescriptionLine @relation(fields: [lineId], references: [id])
+  lot            StockLot         @relation(fields: [lotId], references: [id])
+
+  @@index([dispensationId])
+  @@map("dispensation_items")
+  @@schema("pharmacie")
+}
+
+model PrescriptionCounter {
+  etablissementId String @map("etablissement_id") @db.Uuid
+  year            Int
+  last            Int    @default(0)
+
+  @@id([etablissementId, year])
+  @@map("prescription_counters")
+  @@schema("pharmacie")
 }

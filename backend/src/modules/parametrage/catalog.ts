@@ -103,6 +103,11 @@ export const PARAMETRE_CATALOG: NewParametreDefinition[] = [
   def('triage.target_delay_min', 'MAP', 'Délai cible porte-médecin par niveau de triage (minutes, 1 = vital … 5 = moins urgent)', { '1': 0, '2': 10, '3': 30, '4': 60, '5': 120 }, { permission: 'PARAM_URGENCES_UPDATE' }),
   def('urgences.triage_wait_max_min', 'INT', 'Attente maximale avant triage (minutes)', 15, { validation: { min: 1, max: 120 }, permission: 'PARAM_URGENCES_UPDATE' }),
 
+  // Pharmacie
+  def('pharmacy.interaction.blocking_levels', 'LIST', 'Niveaux d\'interaction qui interdisent la validation d\'une ordonnance', ['CONTRAINDICATION'], { validation: { itemType: 'string', pattern: '^(CONTRAINDICATION|NOT_RECOMMENDED|PRECAUTION)$', minItems: 1 }, permission: 'PARAM_PHARMACIE_UPDATE', critical: true }),
+  def('pharmacy.expiry_alert_days', 'INT', 'Alerte avant péremption d\'un lot (jours)', 90, { validation: { min: 1, max: 730 }, permission: 'PARAM_PHARMACIE_UPDATE' }),
+  def('pharmacy.narcotics.double_check', 'BOOL', 'Contre-signature par un second pharmacien pour les stupéfiants', true, { permission: 'PARAM_PHARMACIE_UPDATE', critical: true }),
+
   // Laboratoire
   def('lab.critical_values', 'JSON', 'Seuils critiques par analyse : { "CODE": { "low": n, "high": n } } (l\'alerte part au prescripteur avant validation)', { K: { low: 2.5, high: 6.5 }, GLU: { low: 2.2, high: 25 } }, { permission: 'PARAM_LABO_UPDATE', critical: true }),
   def('lab.critical_ack_max_min', 'INT', 'Délai (minutes) au-delà duquel une valeur critique sans accusé de réception est remontée au laboratoire', 30, { validation: { min: 1, max: 1440 }, permission: 'PARAM_LABO_UPDATE' }),
@@ -127,7 +132,7 @@ export const PARAMETRAGE_PERMISSIONS: { code: string; resource: string; action: 
   { code: 'PARAM_PARAMETRE_READ', resource: 'PARAMETRE', action: 'READ' },
   { code: 'PARAM_PARAMETRE_UPDATE', resource: 'PARAMETRE', action: 'UPDATE' },
   { code: 'PARAM_PARAMETRE_APPROVE', resource: 'PARAMETRE', action: 'APPROVE' },
-  ...['LOCALISATION', 'SECURITE', 'AUDIT', 'SAUVEGARDE', 'PATIENT', 'RDV', 'ADMISSION', 'URGENCES', 'HOSPI', 'LABO', 'FACTURATION', 'NOTIF'].map((r) => ({
+  ...['LOCALISATION', 'SECURITE', 'AUDIT', 'SAUVEGARDE', 'PATIENT', 'RDV', 'ADMISSION', 'URGENCES', 'HOSPI', 'LABO', 'PHARMACIE', 'FACTURATION', 'NOTIF'].map((r) => ({
     code: `PARAM_${r}_UPDATE`,
     resource: r,
     action: 'UPDATE',

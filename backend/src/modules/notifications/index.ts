@@ -33,6 +33,10 @@ export function createNotificationsModule(deps: NotificationsModuleDeps) {
   deps.bus.subscribe(EventTypes.ALERT_CRITICAL, (e) => service.onCriticalAlert(e));
   deps.bus.subscribe(EventTypes.LAB_RESULT_CORRECTED, (e) => service.onLabCorrected(e));
   deps.bus.subscribe(EventTypes.ALERT_CRITICAL_UNACKNOWLEDGED, (e) => service.onCriticalUnacknowledged(e));
+  deps.bus.subscribe(EventTypes.PRESCRIPTION_CREATED, (e) => service.onPrescriptionCreated(e));
+  deps.bus.subscribe(EventTypes.PRESCRIPTION_REJECTED, (e) => service.onPrescriptionRejected(e));
+  deps.bus.subscribe(EventTypes.PHARMACIE_COUNTERSIGN_REQUESTED, (e) => service.onCountersignRequested(e));
+  deps.bus.subscribe(EventTypes.STOCK_LOW, (e) => service.onStockLow(e));
   const controller = new NotificationController(service);
   return { service, createRouter: (m: Middlewares) => createNotificationRoutes(controller, m) };
 }

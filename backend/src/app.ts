@@ -2,7 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
-import type { AuditWriter, ContactDirectory, PatientDirectory, StaffContact, StaffDirectory } from './shared/contracts';
+import type { AuditWriter, ContactDirectory, EncounterLookup, PatientDirectory, StaffContact, StaffDirectory } from './shared/contracts';
 import type { UnitOfWork } from './shared/contracts';
 import type { Cache } from './core/cache/cache';
 import { EventBus } from './core/events/event-bus';
@@ -19,6 +19,8 @@ import { createNotificationsModule, PrismaNotificationRepository, type Notificat
 import type { NotificationRepository } from './modules/notifications/repositories/notification.repository';
 import { createPatientModule, PrismaPatientRepository } from './modules/patients';
 import type { PatientRepository } from './modules/patients/repositories/patient.repository';
+import { createPharmacieModule, PrismaPharmacieRepository } from './modules/pharmacie';
+import type { PharmacieRepository } from './modules/pharmacie/repositories/pharmacie.repository';
 import { createLaboratoireModule, PrismaLaboratoireRepository } from './modules/laboratoire';
 import type { LaboratoireRepository } from './modules/laboratoire/repositories/laboratoire.repository';
 import { createUrgencesModule, PrismaUrgencesRepository } from './modules/urgences';
@@ -50,12 +52,13 @@ export interface AppDeps {
   hospitalisationRepo: HospitalisationRepository;
   urgencesRepo: UrgencesRepository;
   laboratoireRepo: LaboratoireRepository;
+  pharmacieRepo: PharmacieRepository;
   /** Canaux d'envoi réels ; par défaut un canal « journal » qui n'envoie rien. */
   senders?: NotificationSender[];
 }
 
 export function prismaRepositories(prisma: PrismaClient) {
-  return { authRepo: new PrismaAuthRepository(prisma), parametrageRepo: new PrismaParametrageRepository(prisma), patientRepo: new PrismaPatientRepository(prisma), consultationRepo: new PrismaConsultationRepository(prisma), notificationRepo: new PrismaNotificationRepository(prisma), admissionRepo: new PrismaAdmissionRepository(prisma), personnelRepo: new PrismaPersonnelRepository(prisma), hospitalisationRepo: new PrismaHospitalisationRepository(prisma), urgencesRepo: new PrismaUrgencesRepository(prisma), laboratoireRepo: new PrismaLaboratoireRepository(prisma) };
+  return { authRepo: new PrismaAuthRepository(prisma), parametrageRepo: new PrismaParametrageRepository(prisma), patientRepo: new PrismaPatientRepository(prisma), consultationRepo: new PrismaConsultationRepository(prisma), notificationRepo: new PrismaNotificationRepository(prisma), admissionRepo: new PrismaAdmissionRepository(prisma), personnelRepo: new PrismaPersonnelRepository(prisma), hospitalisationRepo: new PrismaHospitalisationRepository(prisma), urgencesRepo: new PrismaUrgencesRepository(prisma), laboratoireRepo: new PrismaLaboratoireRepository(prisma), pharmacieRepo: new PrismaPharmacieRepository(prisma) };
 }
 
 /**
@@ -181,6 +184,13 @@ export function buildContainer(deps: AppDeps) {
 
   const urgences = createUrgencesModule({ repo: deps.urgencesRepo, uow: deps.uow, events: deps.bus, bus: deps.bus, patients: patientDirectory, settings: parametrage.service });
 
+  const encounters: EncounterLookup = {
+    belongsTo: async (type, id, patientId, etablissementId) => {
+      const e = type === 'CONSULTATION' ? await deps.consultationRepo.findAppointment(id) : type === 'STAY' ? await deps.hospitalisationRepo.findStay(id) : await deps.urgencesRepo.find(id);
+      return !!e && e.etablissementId === etablissementId && e.patientId === patientId;
+    },
+  };
+  const pharmacie = createPharmacieModule({ repo: deps.pharmacieRepo, uow: deps.uow, events: deps.bus, bus: deps.bus, patients: patientDirectory, encounters, settings: parametrage.service });
   const laboratoire = createLaboratoireModule({
     repo: deps.laboratoireRepo,
     uow: deps.uow,
@@ -193,12 +203,7 @@ export function buildContainer(deps: AppDeps) {
         return p && p.etablissementId === etablissementId ? { birthDate: p.birthDate, sex: p.sex, lastName: p.lastName, firstName: p.firstName, mrn: p.mrn } : null;
       },
     },
-    encounters: {
-      belongsTo: async (type, id, patientId, etablissementId) => {
-        const e = type === 'CONSULTATION' ? await deps.consultationRepo.findAppointment(id) : type === 'STAY' ? await deps.hospitalisationRepo.findStay(id) : await deps.urgencesRepo.find(id);
-        return !!e && e.etablissementId === etablissementId && e.patientId === patientId;
-      },
-    },
+    encounters,
     settings: parametrage.service,
   });
 
@@ -225,6 +230,7 @@ export function buildContainer(deps: AppDeps) {
   app.use('/api/v1/notifications', notifications.createRouter(middlewares));
   app.use('/api/v1/urgences', urgences.createRouter(middlewares));
   app.use('/api/v1/laboratoire', laboratoire.createRouter(middlewares));
+  app.use('/api/v1/pharmacie', pharmacie.createRouter(middlewares));
   app.use('/api/v1/hospitalisation', hospitalisation.createRouter(middlewares));
   app.use('/api/v1/personnel', personnel.createRouter(middlewares));
   app.use('/api/v1/parametrage', parametrage.createRouter(middlewares));
