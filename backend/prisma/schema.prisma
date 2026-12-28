@@ -11,7 +11,7 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
-  schemas  = ["auth", "parametrage", "shared", "patients", "consultation", "notifications", "admission", "personnel", "hospitalisation", "urgences", "laboratoire", "pharmacie"]
+  schemas  = ["auth", "parametrage", "shared", "patients", "consultation", "notifications", "admission", "personnel", "hospitalisation", "urgences", "laboratoire", "pharmacie", "soins_infirmiers"]
 }
 
 // ───────────────────────────── parametrage ─────────────────────────────
@@ -359,6 +359,7 @@ model Patient {
   firstNameNorm   String          @map("first_name_norm")
   birthDate       DateTime        @map("birth_date") @db.Date
   sex             PatientSex      @default(UNKNOWN)
+  allergies       Allergy[]
   phone           String?
   email           String?
   address         String?
@@ -1042,6 +1043,11 @@ model Medicament {
   narcotic        Boolean            @default(false)
   minStock        Int                @default(0) @map("min_stock")
   active          Boolean            @default(true)
+  genericGroup    String?            @map("generic_group")
+  allergenTags    String[]           @default([]) @map("allergen_tags")
+  maxDailyDose    Float?             @map("max_daily_dose")
+  dispensedItems  DispensationItem[]
+  wardLines       WardRequestLine[]
   createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
   lots            StockLot[]
   lines           PrescriptionLine[]
@@ -1068,15 +1074,16 @@ model Interaction {
 }
 
 model StockLot {
-  id           String             @id @default(uuid()) @db.Uuid
-  medicamentId String             @map("medicament_id") @db.Uuid
-  lotNumber    String             @map("lot_number")
-  expiryDate   DateTime           @map("expiry_date") @db.Date
-  quantity     Int                @default(0)
-  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz
-  medicament   Medicament         @relation(fields: [medicamentId], references: [id])
-  movements    StockMovement[]
-  items        DispensationItem[]
+  id              String             @id @default(uuid()) @db.Uuid
+  medicamentId    String             @map("medicament_id") @db.Uuid
+  lotNumber       String             @map("lot_number")
+  expiryDate      DateTime           @map("expiry_date") @db.Date
+  quantity        Int                @default(0)
+  expiryAlertedAt DateTime?          @map("expiry_alerted_at") @db.Timestamptz
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  medicament      Medicament         @relation(fields: [medicamentId], references: [id])
+  movements       StockMovement[]
+  items           DispensationItem[]
 
   @@unique([medicamentId, lotNumber])
   @@index([medicamentId, expiryDate])
@@ -1119,6 +1126,9 @@ model Prescription {
   cancelledBy     String?            @map("cancelled_by") @db.Uuid
   cancelledAt     DateTime?          @map("cancelled_at") @db.Timestamptz
   cancelReason    String?            @map("cancel_reason")
+  replacesId      String?            @unique @map("replaces_id") @db.Uuid
+  replaces        Prescription?      @relation("Revision", fields: [replacesId], references: [id])
+  replacedBy      Prescription?      @relation("Revision")
   createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz
   lines           PrescriptionLine[]
@@ -1143,6 +1153,10 @@ model PrescriptionLine {
   instructions       String?
   quantityPrescribed Int                @map("quantity_prescribed")
   quantityDispensed  Int                @default(0) @map("quantity_dispensed")
+  dosePerIntake      Float?             @map("dose_per_intake")
+  timesPerDay        Int?               @map("times_per_day")
+  noSubstitution     Boolean            @default(false) @map("no_substitution")
+  overrideReason     String?            @map("override_reason")
   prescription       Prescription       @relation(fields: [prescriptionId], references: [id])
   medicament         Medicament         @relation(fields: [medicamentId], references: [id])
   items              DispensationItem[]
@@ -1178,6 +1192,8 @@ model DispensationItem {
   dispensationId String           @map("dispensation_id") @db.Uuid
   lineId         String           @map("line_id") @db.Uuid
   lotId          String           @map("lot_id") @db.Uuid
+  medicamentId   String           @map("medicament_id") @db.Uuid
+  medicament     Medicament       @relation(fields: [medicamentId], references: [id])
   quantity       Int
   dispensation   Dispensation     @relation(fields: [dispensationId], references: [id])
   line           PrescriptionLine @relation(fields: [lineId], references: [id])
@@ -1196,4 +1212,156 @@ model PrescriptionCounter {
   @@id([etablissementId, year])
   @@map("prescription_counters")
   @@schema("pharmacie")
+}
+
+enum AllergySeverity {
+  MILD
+  MODERATE
+  SEVERE
+
+  @@map("allergy_severity")
+  @@schema("patients")
+}
+
+enum AllergyStatus {
+  ACTIVE
+  ENTERED_IN_ERROR
+
+  @@map("allergy_status")
+  @@schema("patients")
+}
+
+/// Allergie déclarée d'un patient ; jamais supprimée, une erreur de saisie est marquée.
+model Allergy {
+  id           String          @id @default(uuid()) @db.Uuid
+  patientId    String          @map("patient_id") @db.Uuid
+  allergenCode String          @map("allergen_code")
+  label        String
+  severity     AllergySeverity
+  status       AllergyStatus   @default(ACTIVE)
+  recordedBy   String          @map("recorded_by") @db.Uuid
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  errorBy      String?         @map("error_by") @db.Uuid
+  errorAt      DateTime?       @map("error_at") @db.Timestamptz
+  errorReason  String?         @map("error_reason")
+  patient      Patient         @relation(fields: [patientId], references: [id])
+
+  @@index([patientId, status])
+  @@map("allergies")
+  @@schema("patients")
+}
+
+enum WardRequestStatus {
+  REQUESTED
+  FULFILLED
+  REJECTED
+
+  @@map("ward_request_status")
+  @@schema("pharmacie")
+}
+
+model WardRequest {
+  id              String            @id @default(uuid()) @db.Uuid
+  etablissementId String            @map("etablissement_id") @db.Uuid
+  reference       String
+  service         String
+  status          WardRequestStatus @default(REQUESTED)
+  requestedBy     String            @map("requested_by") @db.Uuid
+  note            String?
+  handledBy       String?           @map("handled_by") @db.Uuid
+  handledAt       DateTime?         @map("handled_at") @db.Timestamptz
+  rejectReason    String?           @map("reject_reason")
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  lines           WardRequestLine[]
+
+  @@unique([etablissementId, reference])
+  @@index([etablissementId, status])
+  @@map("ward_requests")
+  @@schema("pharmacie")
+}
+
+model WardRequestLine {
+  id             String      @id @default(uuid()) @db.Uuid
+  requestId      String      @map("request_id") @db.Uuid
+  medicamentId   String      @map("medicament_id") @db.Uuid
+  medicamentName String      @map("medicament_name")
+  quantity       Int
+  request        WardRequest @relation(fields: [requestId], references: [id])
+  medicament     Medicament  @relation(fields: [medicamentId], references: [id])
+
+  @@unique([requestId, medicamentId])
+  @@map("ward_request_lines")
+  @@schema("pharmacie")
+}
+
+model WardRequestCounter {
+  etablissementId String @map("etablissement_id") @db.Uuid
+  year            Int
+  last            Int    @default(0)
+
+  @@id([etablissementId, year])
+  @@map("ward_request_counters")
+  @@schema("pharmacie")
+}
+
+enum CareTaskStatus {
+  PENDING
+  ADMINISTERED
+  MISSED
+  REFUSED
+  CANCELLED
+
+  @@map("care_task_status")
+  @@schema("soins_infirmiers")
+}
+
+model CarePrescription {
+  prescriptionId  String       @id @map("prescription_id") @db.Uuid
+  etablissementId String       @map("etablissement_id") @db.Uuid
+  patientId       String       @map("patient_id") @db.Uuid
+  reference       String
+  prescriberId    String       @map("prescriber_id") @db.Uuid
+  validatedBy     String       @map("validated_by") @db.Uuid
+  dispensers      String[]     @default([]) @db.Uuid
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  supplies        CareSupply[]
+  tasks           CareTask[]
+
+  @@index([patientId])
+  @@map("care_prescriptions")
+  @@schema("soins_infirmiers")
+}
+
+model CareSupply {
+  lineId         String           @id @map("line_id") @db.Uuid
+  prescriptionId String           @map("prescription_id") @db.Uuid
+  available      Float            @default(0)
+  prescription   CarePrescription @relation(fields: [prescriptionId], references: [prescriptionId])
+
+  @@map("care_supplies")
+  @@schema("soins_infirmiers")
+}
+
+model CareTask {
+  id              String           @id @default(uuid()) @db.Uuid
+  etablissementId String           @map("etablissement_id") @db.Uuid
+  patientId       String           @map("patient_id") @db.Uuid
+  prescriptionId  String           @map("prescription_id") @db.Uuid
+  lineId          String           @map("line_id") @db.Uuid
+  medicamentName  String           @map("medicament_name")
+  unit            String
+  doseAmount      Float            @map("dose_amount")
+  scheduledAt     DateTime         @map("scheduled_at") @db.Timestamptz
+  status          CareTaskStatus   @default(PENDING)
+  doneBy          String?          @map("done_by") @db.Uuid
+  doneAt          DateTime?        @map("done_at") @db.Timestamptz
+  doseGiven       Float?           @map("dose_given")
+  note            String?
+  prescription    CarePrescription @relation(fields: [prescriptionId], references: [prescriptionId])
+
+  @@unique([lineId, scheduledAt])
+  @@index([etablissementId, status, scheduledAt])
+  @@index([patientId, scheduledAt])
+  @@map("care_tasks")
+  @@schema("soins_infirmiers")
 }
